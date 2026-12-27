@@ -136,10 +136,14 @@ inline void SnapshotLivePage(::UNIT* pPlayer, StashBook& book) {
     }
     if (nItems == 0) {
         book.pages[book.curPage].clear();
+        fprintf(stderr, "[paged-stash] snapshot page=%u items=0\n", (unsigned)book.curPage);
+        fflush(stderr);
         return;
     }
     buf[2] = (uint8_t)(nItems & 0xFF);
     buf[3] = (uint8_t)((nItems >> 8) & 0xFF);
+    fprintf(stderr, "[paged-stash] snapshot page=%u items=%u bytes=%zu\n", (unsigned)book.curPage, (unsigned)nItems, buf.size());
+    fflush(stderr);
     book.pages[book.curPage].swap(buf);
 }
 
@@ -155,17 +159,24 @@ inline void ClearLivePage(::SGAMEDATA* pGame, ::UNIT* pPlayer, SCLIENT* pClient)
     }
     for (::UNIT* pItem : toRemove) {
         if (pClient) {
-            GAME::SCmd::SendRemoveItemFromContainer(pClient, pPlayer, pItem, (eD2ItemFlag)0);
+            // SCMD_REMOVEUNIT (0x0A) removes the item cleanly from client memory.
+            // (SendRemoveItemFromContainer sends action 5, which puts the item on the cursor!)
+            GAME::SCmd::SendRemoveUnit(pClient, 0x0A, UNIT_ITEM, pItem->dwId);
         }
         D2Common::INVENTORY::Inventory::RemoveItem(pPlayer->pInventory, pItem);
         UNIT::SUnit::FreeServerUnit(pGame, pItem);
     }
+    fprintf(stderr, "[paged-stash] clear removed=%zu\n", toRemove.size());
+    fflush(stderr);
 }
 
 inline void RestoreLivePage(::SGAMEDATA* pGame, ::UNIT* pPlayer, SCLIENT* pClient, const std::vector<uint8_t>& blob) {
     if (blob.size() < 4 || blob[0] != 'J' || blob[1] != 'M') return;
-    int nBytesRead = 0;
-    PlayerSave::PlrSaveRestoreItemsFromStream(pGame, pPlayer, (short*)blob.data(), 0, (uint32_t)blob.size(), 0, &nBytesRead);
+    uint32_t nBytesConsumed = 0;
+    // Format 0x60 is 1.10-1.14d item list format (PlrSaveRestoreItemsFromStream is only for legacy 0x47).
+    int nRc = PlayerSave::PlrSaveLoadItemListFromStream(pGame, pPlayer, (uint8_t*)blob.data(), 0x60, (int32_t)blob.size(), 0, &nBytesConsumed);
+    fprintf(stderr, "[paged-stash] restore bytes=%zu rc=%d consumed=%u\n", blob.size(), nRc, nBytesConsumed);
+    fflush(stderr);
     if (!pClient || !pPlayer->pInventory) return;
     for (::UNIT* pItem = D2Common::INVENTORY::Inventory::GetFirstItem(pPlayer->pInventory);
          pItem;
@@ -188,6 +199,8 @@ inline void OnPlayerOpenStash(::UNIT* pPlayer) {
     if (key.empty()) return;
     StashBook& book = GetBooks()[key];
     LoadBookFromDisk(key, book);
+    fprintf(stderr, "[paged-stash] open key=%s curPage=%u\n", key.c_str(), (unsigned)book.curPage);
+    fflush(stderr);
     SyncClient(pPlayer, book);
 }
 
@@ -196,6 +209,8 @@ inline void OnPlayerSave(::UNIT* pPlayer) {
     if (key.empty()) return;
     StashBook& book = GetBooks()[key];
     LoadBookFromDisk(key, book);
+    fprintf(stderr, "[paged-stash] save key=%s curPage=%u\n", key.c_str(), (unsigned)book.curPage);
+    fflush(stderr);
     SnapshotLivePage(pPlayer, book);
     SaveBookToDisk(key, book);
 }
