@@ -281,6 +281,11 @@ void __fastcall SendUnitChange(SCLIENT * pClient, uint8_t nPacketId, uint8_t nUn
     sQueuePacketForClient(pClient, &aPacket.nPacketId, 9);
 }
 
+void __fastcall SendPagedStashSync(SCLIENT * pClient, uint8_t nPage, uint8_t nMaxPages) {
+    uint8_t aPacket[3] = { 0xAD, nPage, nMaxPages };
+    sQueuePacketForClient(pClient, aPacket, sizeof(aPacket));
+}
+
 // Server-to-client object state update. Opcode 0x0E, 12 bytes.
 // 1.14d mac: 001b0657
 void __fastcall SendUnitChangeID(SCLIENT * pClient, uint8_t nPacketId, uint8_t nObjectType, uint32_t dwUnitGUID, uint8_t nMessageType, uint8_t bIsTargetable, uint32_t nAnimMode) {

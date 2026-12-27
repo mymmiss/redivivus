@@ -652,6 +652,7 @@ void __fastcall SCmdConnectionState(uint8_t * pBytes, uint32_t nSize);
 void __fastcall SCmdNewGame(struct D2SCmdNewGameStrc * pBytes);
 void __fastcall SCmdNewAct(struct D2SCmdNewActStrc * pBytes);
 void __fastcall ReceiveIgnoreShared3(char * pBytes);
+void __fastcall ReceivePagedStashSync(char * pBytes);
 // A 5-byte thunk whose entire body is a tail call to
 // D2Game::Game::Msg::SendEnterGameEnvironment(pBytes).
 void __stdcall SCmdLoadSuccess();

@@ -3,6 +3,7 @@
 // codegen-chosen: this TU's copy of RandomRandomNumberSelector (0045c3e0) uses the limited-roll form
 #define D2_SEED_SELECTOR_LIMITED_ROLL
 #include "Source/D2Client/Game/SCmd.h"
+#include "Source/D2Headers/PagedStash.h"
 #include "Source/D2Client/D2ClientRoot.h"
 #include "Source/D2Client/SCLIENT.h"
 #include "Source/D2Client/D2SCmdPlayerCommonStatChangeBigDecodedStrc.h"
@@ -1132,8 +1133,8 @@ static D2NET_CLIENT_D2GS_ServerToClient NET_D2GS_CLIENT_INCOMING[] = {
         /* .fpIncomingHandlerUnit = */ nullptr
     },
     /* [0xAD] */ {
-        /* .fpIncomingHandler = */ &D2Client::GAME::SCmd::ReceiveIgnoreShared3,
-        /* .nExpectedSize = */ 0x0,
+        /* .fpIncomingHandler = */ &D2Client::GAME::SCmd::ReceivePagedStashSync,
+        /* .nExpectedSize = */ 0x3,
         /* .fpIncomingHandlerUnit = */ nullptr
     },
     /* [0xAE] SCMD_WARDENDATA */ {
@@ -1397,6 +1398,12 @@ void __fastcall SCmdNewAct(D2SCmdNewActStrc * pBytes) {
 // 1.14d mac: 00077771
 void __fastcall ReceiveIgnoreShared3(char * pBytes) {
 
+}
+
+void __fastcall ReceivePagedStashSync(char * pBytes) {
+    if (!pBytes) return;
+    D2Client::UI::PagedStashState::g_nCurrentPage = (uint8_t)pBytes[1];
+    D2Client::UI::PagedStashState::g_nMaxPages = (uint8_t)pBytes[2];
 }
 
 // JMP thunk

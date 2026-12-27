@@ -412,6 +412,7 @@ void __fastcall SendCmdByteInt(struct SCLIENT * pClient, uint8_t nPacketId, int 
 void __fastcall SendPortalFlags(struct SCLIENT * pClient, uint8_t nPacketId, uint32_t dwPortalFlags);
 // Server-to-client NPC health update. Opcode 0x0C, 9 bytes.
 void __fastcall SendUnitChange(struct SCLIENT * pClient, uint8_t nPacketId, uint8_t nUnitType, uint32_t nUnitGUID, uint8_t nMessageType, uint8_t nHitClass, uint8_t nHpPercent);
+void __fastcall SendPagedStashSync(struct SCLIENT * pClient, uint8_t nPage, uint8_t nMaxPages);
 // Server-to-client object state update. Opcode 0x0E, 12 bytes.
 void __fastcall SendUnitChangeID(struct SCLIENT * pClient, uint8_t nPacketId, uint8_t nObjectType, uint32_t dwUnitGUID, uint8_t nMessageType, uint8_t bIsTargetable, uint32_t nAnimMode);
 // Server-to-client player stop message. Opcode 0x0D, 13 bytes. Sent when player stops moving.
