@@ -13,6 +13,7 @@
 #include "Source/globals/globals.h"
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Headers/d2_platform.h"
+#include "Source/D2Headers/TrueColorPNG.h"
 #include "Source/D2Gdi/Renderer/Windowed.data.h"
 
 #ifndef min
@@ -168,6 +169,10 @@ BOOL __fastcall DrawImage(D2GfxDataStrc * pData, int nPosX, int nPosY, DWORD dwG
       return 0;
     }
 
+    if (IsTrueColorDC6Block(pData->hCel)) {
+      return TC_BlitTrueColorBlock(pData->hCel, nPosX, nPosY, 0, -1, nullptr);
+    }
+
     uint32_t nGammaIndex = dwGamma & 0xff;
     uint8_t* pLightTable = 0;
     uint8_t* pBlendTable = GetPalettePointer(nDrawMode, (uint32_t*)&dwGamma);
@@ -190,6 +195,10 @@ BOOL __fastcall DrawShiftedImage(D2GfxDataStrc * pData, int nPosX, int nPosY, DW
 
     if (CheckDC6Visibility(pData->hCel, nPosX, nPosY, 0)) {
       return 0;
+    }
+
+    if (IsTrueColorDC6Block(pData->hCel)) {
+      return TC_BlitTrueColorBlock(pData->hCel, nPosX, nPosY, 0, -1, nullptr);
     }
 
     uint32_t nBlendMode;
@@ -221,6 +230,11 @@ void __fastcall DrawVerticalCropImage(D2GfxDataStrc * pData, int nPosX, int nPos
       return;
     }
 
+    if (IsTrueColorDC6Block(pData->hCel)) {
+      TC_BlitTrueColorBlock(pData->hCel, nPosX, nPosY, nSkipLines, nDrawLines, nullptr);
+      return;
+    }
+
     uint32_t nBlendMode;
     uint8_t* pBlendTable = GetPalettePointer(nDrawMode, &nBlendMode);
     D2CMP::SRC::CelCmp::DrawCelFrameFromGfxData(pData, nPosX, nPosY, RENDERER_WINDOWED_nScaleOffsetY, RENDERER_WINDOWED_nScaleWidth, gpbOffscreenBuffer, gnBufferHeight, gnBufferWidth, 0, pBlendTable, nSkipLines, nDrawLines, nullptr);
@@ -248,6 +262,11 @@ void __fastcall DrawClippedImage(D2GfxDataStrc * pData, int32_t nPosX, int32_t n
 
     bOutOfBounds = CalcCropRect(pData->hCel, nPosY, nPosX, &__frame0.nCropLeft, (uint32_t*)pCropRect);
     if (bOutOfBounds) {
+      return;
+    }
+
+    if (IsTrueColorDC6Block(pData->hCel)) {
+      TC_BlitTrueColorBlock(pData->hCel, nPosX, nPosY, 0, -1, (const uint32_t*)pCropRect);
       return;
     }
 

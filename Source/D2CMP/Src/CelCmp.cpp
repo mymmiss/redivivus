@@ -2377,6 +2377,9 @@ BOOL __stdcall DeleteCellFile(DC6 * pFile) {
     if (!pFile) {
       return FALSE;
     }
+    if (pFile->nFormat == 0x504E4731) {
+      return TRUE;
+    }
     if (pFile->nVersion != CELFILE_VERSION) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x5f1);
       exit(-1);

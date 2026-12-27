@@ -13,6 +13,7 @@
 #include "Source/globals/globals.h"
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Headers/d2_platform.h"
+#include "Source/D2Headers/TrueColorPNG.h"
 #include "Source/D2Gdi/Renderer/Windowed.data.h"
 
 #ifndef min
@@ -43,6 +44,73 @@ RGBQUAD gaWindowedPalette[256] = {}; D2_GLOBAL_GUARD(gaWindowedPalette, "gaWindo
 static BYTE * gpGlidePaletteTableData[72] = {}; D2_STATIC_GUARD(gpGlidePaletteTableData, "gpGlidePaletteTableData");
 HPALETTE RENDERER_WINDOWED_hPalette = 0; D2_GLOBAL_GUARD(RENDERER_WINDOWED_hPalette, "RENDERER_WINDOWED_hPalette");
 static HBITMAP RENDERER_WINDOWED_hDIBitmap = 0; D2_STATIC_GUARD(RENDERER_WINDOWED_hDIBitmap, "RENDERER_WINDOWED_hDIBitmap");
+static HBITMAP RENDERER_WINDOWED_hTCDIBitmap = 0;
+static uint32_t * gpbTCBuffer = nullptr;
+static uint8_t * gpbTCSnapshot = nullptr;
+static bool gbTCFrameActive = false;
+
+static void TC_FreeBuffers() {
+    if (RENDERER_WINDOWED_hTCDIBitmap) {
+      DeleteObject(RENDERER_WINDOWED_hTCDIBitmap);
+      RENDERER_WINDOWED_hTCDIBitmap = 0;
+    }
+    gpbTCBuffer = nullptr;
+    if (gpbTCSnapshot) {
+      free(gpbTCSnapshot);
+      gpbTCSnapshot = nullptr;
+    }
+    gbTCFrameActive = false;
+}
+
+static void TC_AllocBuffers(int nWidth, int nHeight) {
+    TC_FreeBuffers();
+    BITMAPINFO bi;
+    memset(&bi, 0, sizeof(bi));
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = nWidth;
+    bi.bmiHeader.biHeight = -nHeight; // top-down
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    HDC hdc = GetDC((HWND)0x0);
+    RENDERER_WINDOWED_hTCDIBitmap = CreateDIBSection(hdc, &bi, DIB_RGB_COLORS, (void**)&gpbTCBuffer, (HANDLE)0x0, 0);
+    ReleaseDC((HWND)0x0, hdc);
+    if (nWidth > 0 && nHeight > 0) {
+      gpbTCSnapshot = (uint8_t*)malloc((size_t)nWidth * (size_t)nHeight);
+    }
+}
+
+static inline uint32_t TC_PalToBGRA(uint8_t idx) {
+    const RGBQUAD& c = gaWindowedPalette[idx];
+    return 0xFF000000u | ((uint32_t)c.rgbRed << 16) | ((uint32_t)c.rgbGreen << 8) | (uint32_t)c.rgbBlue;
+}
+
+static void TC_EnsureStarted() {
+    if (gbTCFrameActive || !gpbTCBuffer || !gpbTCSnapshot || !gpbOffscreenBuffer) {
+      return;
+    }
+    const size_t nPixels = (size_t)gnBufferWidth * (size_t)gnBufferHeight;
+    for (size_t i = 0; i < nPixels; ++i) {
+      const uint8_t idx = gpbOffscreenBuffer[i];
+      gpbTCSnapshot[i] = idx;
+      gpbTCBuffer[i] = TC_PalToBGRA(idx);
+    }
+    gbTCFrameActive = true;
+}
+
+static void TC_Flush8BitDelta() {
+    if (!gbTCFrameActive || !gpbTCBuffer || !gpbTCSnapshot || !gpbOffscreenBuffer) {
+      return;
+    }
+    const size_t nPixels = (size_t)gnBufferWidth * (size_t)gnBufferHeight;
+    for (size_t i = 0; i < nPixels; ++i) {
+      const uint8_t idx = gpbOffscreenBuffer[i];
+      if (idx != gpbTCSnapshot[i]) {
+        gpbTCSnapshot[i] = idx;
+        gpbTCBuffer[i] = TC_PalToBGRA(idx);
+      }
+    }
+}
 static D2SmackerGlideBufferStrc gnSmackerGlideYOffset = {}; D2_STATIC_GUARD(gnSmackerGlideYOffset, "gnSmackerGlideYOffset");
 static uint32_t gnSmackerDecodeState = 0; D2_STATIC_GUARD(gnSmackerDecodeState, "gnSmackerDecodeState");
 
@@ -122,6 +190,7 @@ static void __stdcall AllocDIBSection(int nResolutionMode) {
     HDC hdc = GetDC((HWND)0x0);
     /* DWORD offset for CreateDIBSection */ /* HANDLE hSection for CreateDIBSection */ /* void * * ppvBits for CreateDIBSection */ /* UINT usage for CreateDIBSection */ /* BITMAPINFO * lpbmi for CreateDIBSection */ /* HDC hdc for CreateDIBSection */ RENDERER_WINDOWED_hDIBitmap = CreateDIBSection(hdc, (BITMAPINFO*)&sBitmapInfo, 0, (void**)&gpbOffscreenBuffer, (HANDLE)0x0, 0);
     /* HDC hDC for ReleaseDC */ /* HWND hWnd for ReleaseDC */ ReleaseDC((HWND)0x0, hdc);
+    TC_AllocBuffers(nWidth, nHeight);
     D2GfxRendereInitFunctionsStrc->nfpFillYBufferTable(gpbOffscreenBuffer, gnBufferWidth, gnBufferHeight, 0);
 }
 
@@ -141,6 +210,7 @@ BOOL __fastcall RendererCreateWindow(HWND hWnd, int nResolutionMode) {
 
 void FreeDIBSection() {
     DeleteObject(RENDERER_WINDOWED_hDIBitmap);
+    TC_FreeBuffers();
     gpbOffscreenBuffer = 0;
     D2GfxRendereInitFunctionsStrc->nfpFillYBufferTable(nullptr, 0, 0, 0);
 }
@@ -160,6 +230,7 @@ BOOL __fastcall CheckCutScene() {
 BOOL __stdcall WindowedDestroyWindow() {
     FreeDebugFont();
     /* HGDIOBJ ho for DeleteObject */ DeleteObject(RENDERER_WINDOWED_hDIBitmap);
+    TC_FreeBuffers();
     gpbOffscreenBuffer = 0;
     D2GfxRendereInitFunctionsStrc->nfpFillYBufferTable(nullptr, 0, 0, 0);
     return 1;
@@ -186,6 +257,7 @@ BOOL __fastcall BeginScene(BOOL bClear, BYTE nRed, BYTE nGreen, BYTE nBlue) {
     }
 
     /* LPCRITICAL_SECTION lpCriticalSection for EnterCriticalSection */ EnterCriticalSection(&RENDERER_SelectedRendererCore->sLock);
+    gbTCFrameActive = false;
     if (bClear) {
       ClearScreen2(1, nRed, nGreen, nBlue);
     }
@@ -203,17 +275,87 @@ BOOL __fastcall EndScene1() {
     return 1;
 }
 
+BOOL __fastcall TC_BlitTrueColorBlock(DC6Block * pBlock, int nPosX, int nPosY, int nSkipLines, int nDrawLines, const uint32_t * pCropRect) {
+    const TrueColorFrameData* pPng = GetTrueColorFrameData(pBlock);
+    if (!pPng || !gpbTCBuffer || !gpbTCSnapshot || !gpbOffscreenBuffer) {
+      return FALSE;
+    }
+
+    // Bring 32-bit canvas up to date with everything drawn before this PNG.
+    if (!gbTCFrameActive) {
+      TC_EnsureStarted();
+    } else {
+      TC_Flush8BitDelta();
+    }
+
+    const int nW = pPng->nWidth;
+    const int nH = pPng->nHeight;
+    // D2 DC6 anchor is bottom-left: bottom edge = nPosY + offsetY, top edge = bottom - nH + 1.
+    const int nDstLeft = nPosX + pBlock->nOffsetX;
+    const int nDstTop = nPosY + pBlock->nOffsetY - nH + 1;
+
+    int nClipL = 0;
+    int nClipT = 0;
+    int nClipR = gnBufferWidth;
+    int nClipB = gnBufferHeight;
+    if (pCropRect) {
+      if ((int)pCropRect[0] > nClipL) nClipL = (int)pCropRect[0];
+      if ((int)pCropRect[1] < nClipR) nClipR = (int)pCropRect[1];
+      if ((int)pCropRect[2] > nClipT) nClipT = (int)pCropRect[2];
+      if ((int)pCropRect[3] < nClipB) nClipB = (int)pCropRect[3];
+    }
+
+    int nSrcYStart = nSkipLines > 0 ? nSkipLines : 0;
+    int nSrcYEnd = (nDrawLines >= 0) ? (nSrcYStart + nDrawLines) : nH;
+    if (nSrcYEnd > nH) nSrcYEnd = nH;
+
+    for (int sy = nSrcYStart; sy < nSrcYEnd; ++sy) {
+      const int dy = nDstTop + sy;
+      if (dy < nClipT || dy >= nClipB) continue;
+      const uint32_t* pSrcRow = pPng->aPixels + (size_t)sy * nW;
+      uint32_t* pDstRow = gpbTCBuffer + (size_t)dy * gnBufferWidth;
+      for (int sx = 0; sx < nW; ++sx) {
+        const int dx = nDstLeft + sx;
+        if (dx < nClipL || dx >= nClipR) continue;
+        const uint32_t src = pSrcRow[sx];
+        const uint32_t a = src >> 24;
+        if (a == 0) continue;
+        if (a == 255) {
+          pDstRow[dx] = src;
+        } else {
+          const uint32_t dst = pDstRow[dx];
+          const uint32_t inv = 255u - a;
+          const uint32_t r = (((src >> 16) & 0xFFu) * a + ((dst >> 16) & 0xFFu) * inv + 127u) / 255u;
+          const uint32_t g = (((src >> 8) & 0xFFu) * a + ((dst >> 8) & 0xFFu) * inv + 127u) / 255u;
+          const uint32_t b = ((src & 0xFFu) * a + (dst & 0xFFu) * inv + 127u) / 255u;
+          pDstRow[dx] = 0xFF000000u | (r << 16) | (g << 8) | b;
+        }
+      }
+    }
+
+    // Snapshot 8-bit buffer so anything drawn AFTER this PNG (items/text/cursor) flushes on top!
+    memcpy(gpbTCSnapshot, gpbOffscreenBuffer, (size_t)gnBufferWidth * (size_t)gnBufferHeight);
+    return TRUE;
+}
+
 BOOL __fastcall EndScene2() {
     tagRECT sClientRect;
     HDC hdc = GetDC(gnGlideWindowHandle);
     HDC hdc_00 = CreateCompatibleDC(hdc);
-    /* HGDIOBJ h for SelectObject */ /* HDC hdc for SelectObject */ SelectObject(hdc_00, RENDERER_WINDOWED_hDIBitmap);
-    /* RGBQUAD * prgbq for SetDIBColorTable */ /* UINT cEntries for SetDIBColorTable */ /* UINT iStart for SetDIBColorTable */ /* HDC hdc for SetDIBColorTable */ SetDIBColorTable(hdc_00, 0, 0x100, gaWindowedPalette);
-    /* BOOL bForceBkgd for SelectPalette */ /* HPALETTE hPal for SelectPalette */ /* HDC hdc for SelectPalette */ SelectPalette(hdc, RENDERER_WINDOWED_hPalette, 0);
-    /* HDC hdc for RealizePalette */ RealizePalette(hdc);
     tagRECT* lpRect = &sClientRect;
     /* HWND hWnd for GetClientRect */ GetClientRect(D2gfx::D2GFX::GetHwnd(), lpRect);
-    /* DWORD rop for StretchBlt */ /* int hSrc for StretchBlt */ /* int wSrc for StretchBlt */ /* int ySrc for StretchBlt */ /* int xSrc for StretchBlt */ /* HDC hdcSrc for StretchBlt */ /* int hDest for StretchBlt */ /* int wDest for StretchBlt */ /* int yDest for StretchBlt */ /* int xDest for StretchBlt */ /* HDC hdcDest for StretchBlt */ StretchBlt(hdc, 0, 0, sClientRect.right - sClientRect.left, sClientRect.bottom - sClientRect.top, hdc_00, 0, 0, gnBufferWidth, gnBufferHeight, 0xcc0020);
+    if (gbTCFrameActive && RENDERER_WINDOWED_hTCDIBitmap) {
+      TC_Flush8BitDelta();
+      SelectObject(hdc_00, RENDERER_WINDOWED_hTCDIBitmap);
+      SetStretchBltMode(hdc, HALFTONE);
+      StretchBlt(hdc, 0, 0, sClientRect.right - sClientRect.left, sClientRect.bottom - sClientRect.top, hdc_00, 0, 0, gnBufferWidth, gnBufferHeight, SRCCOPY);
+    } else {
+      SelectObject(hdc_00, RENDERER_WINDOWED_hDIBitmap);
+      SetDIBColorTable(hdc_00, 0, 0x100, gaWindowedPalette);
+      SelectPalette(hdc, RENDERER_WINDOWED_hPalette, 0);
+      RealizePalette(hdc);
+      StretchBlt(hdc, 0, 0, sClientRect.right - sClientRect.left, sClientRect.bottom - sClientRect.top, hdc_00, 0, 0, gnBufferWidth, gnBufferHeight, 0xcc0020);
+    }
     GdiFlush();
     /* HDC hdc for DeleteDC */ DeleteDC(hdc_00);
     /* HDC hDC for ReleaseDC */ /* HWND hWnd for ReleaseDC */ ReleaseDC(gnGlideWindowHandle, hdc);
@@ -305,6 +447,7 @@ void __fastcall SetDefaultPerspectiveFactor() {
 
 BOOL __fastcall ResizeWindow(HWND hWnd, BOOL bForceResize) {
     /* HGDIOBJ ho for DeleteObject */ DeleteObject(RENDERER_WINDOWED_hDIBitmap);
+    TC_FreeBuffers();
     gpbOffscreenBuffer = 0;
     D2GfxRendereInitFunctionsStrc->nfpFillYBufferTable(nullptr, 0, 0, 0);
     AllocDIBSection(bForceResize);

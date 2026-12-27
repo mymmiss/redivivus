@@ -212,6 +212,7 @@ void __fastcall DrawShadow(struct D2GfxDataStrc * pData, int nPosX, int nPosY);
 void __fastcall DrawImageFast(struct D2GfxDataStrc * pData, int nPosX, int nPosY, BYTE nPaletteIndex);
 void __fastcall DebugFillBackBuffer(int nPosX, int nPosY);
 void __fastcall DrawPerspectiveImage(struct D2GfxDataStrc * pData, int nPosX, int nPosY, DWORD dwGamma, int nDrawMode, int nScreenMode, BYTE * pPalette);
+BOOL __fastcall TC_BlitTrueColorBlock(struct DC6Block * pBlock, int nPosX, int nPosY, int nSkipLines, int nDrawLines, const uint32_t * pCropRect);
 // Windowed GDI renderer helper functions - DIB section allocation, palette conversion, line drawing (Bresenham), crop rect calculation, Smacker video blitting
 void __stdcall CreateDebugFont();
 // Windowed GDI renderer helper functions - DIB section allocation, palette conversion, line drawing (Bresenham), crop rect calculation, Smacker video blitting
