@@ -625,14 +625,7 @@ BOOL __stdcall D2GfxCreateWindow(BOOL bWindowed, int32_t nResolution) {
 }
 #else
 BOOL __stdcall D2GfxCreateWindow(BOOL bWindowed, int32_t nResolution) {
-    if (FindWindowA(szWindowClassName, nullptr)) {
-      char szCaption[256];
-      char szMessage[256];
-      sprintf(szCaption, "Diablo II Critical Error");
-      sprintf(szMessage, "Only one copy of Diablo II may run at a time.");
-      MessageBoxA(nullptr, szMessage, szCaption, 0x30 /* MB_ICONEXCLAMATION */);
-      return 0;
-    }
+    // Multi-instance enabled (removed FindWindowA single-instance gate)
 
     if (!gpfnGraphics) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x90);

@@ -1390,8 +1390,10 @@ int32_t __stdcall SendAuthCheck() {
 
     char szExeInfo[256];
     if (!BnDownload::PerformCheckRevision(&tPacket.dwExeVersion, &tPacket.dwExeHash, (uint8_t*)szExeInfo)) {
-      SetStateIfZero(1);
-      return 0;
+      // Local/private realm fallback when server has no ver-IX86-1.mpq in bnftp/
+      tPacket.dwExeVersion = 0x010e0347;
+      tPacket.dwExeHash = 0;
+      strcpy(szExeInfo, "d2.exe 1.14.3.71");
     }
 
     tPacket.dwSpawnKeyFlag = 0;

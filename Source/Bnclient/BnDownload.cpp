@@ -289,7 +289,7 @@ static BOOL sLaunchVerifiedExecutables(LPCSTR szFileList, LPCSTR szDirectory) {
 #endif
 
 void __fastcall UpdateProgressPercent(uint32_t dwUnused, int32_t nBytesDone, uint32_t nTotalSize) {
-    gnNetworkSendState = (uint32_t)(nBytesDone * 100) / nTotalSize;
+    gnNetworkSendState = nTotalSize > 0 ? (uint32_t)(nBytesDone * 100) / nTotalSize : 100;
 }
 
 // 1.14d mac: 0005450f
@@ -340,7 +340,7 @@ static BOOL __stdcall sBnetDownloadFile(SOCKET hSocket, char * szText, FILETIME 
 
         nBytesReceived += nRecvResult;
         if (nProgressMode == -0x7ffffffe) {
-          gnNetworkSendState = nBytesReceived * 100 / nFileSize;
+          gnNetworkSendState = nFileSize > 0 ? nBytesReceived * 100 / nFileSize : 100;
         }
       } while (nBytesReceived < nFileSize);
     }
@@ -367,7 +367,7 @@ static int32_t __stdcall sReceiveFileFromSocket(SOCKET hSocket, LPCSTR pThis, FI
       Fog::Source::SFile::Win32SetFilePointer(hFile, nOffset, (PLONG)0x0, 0);
     }
     if (nProgressMode == -0x7ffffffe) {
-      gnNetworkSendState = nOffset * 100 / nTotalSize;
+      gnNetworkSendState = nTotalSize > 0 ? nOffset * 100 / nTotalSize : 100;
       /* DWORD dwMilliseconds for Sleep */ Sleep(0);
     }
 
@@ -387,7 +387,7 @@ static int32_t __stdcall sReceiveFileFromSocket(SOCKET hSocket, LPCSTR pThis, FI
         /* FILETIME * lpLastWriteTime for SetFileTime */ /* FILETIME * lpLastAccessTime for SetFileTime */ /* FILETIME * lpCreationTime for SetFileTime */ /* HANDLE hFile for SetFileTime */ SetFileTime(hFile, pFileTime, pFileTime, pFileTime);
         nOffset += nNumberOfBytesToWrite;
         if (nProgressMode == -0x7ffffffe) {
-          gnNetworkSendState = nOffset * 100 / nTotalSize;
+          gnNetworkSendState = nTotalSize > 0 ? nOffset * 100 / nTotalSize : 100;
         }
       } else {
         Fog::Source::SFile::Win32CloseHandle(hFile);

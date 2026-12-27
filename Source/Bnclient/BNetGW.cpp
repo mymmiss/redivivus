@@ -526,12 +526,14 @@ void __stdcall UpdateGatewaysFromIni(D2BNetGatewayAccessStr * pClientSideData, c
     } sCursor;
     sCursor.szIni = szText;
     sCursor.pLine = 0;
+    if (!szText || !*szText) {
+      return;
+    }
     char* pIniEnd = strlen(sCursor.szIni) + sCursor.szIni;
 
     char* pBuffer = FindSection(pClientSideData, sCursor.szIni, "Server List Version");
     if (!pBuffer) {
-      Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x277);
-      exit(-1);
+      return;
     }
 
     pBuffer = FindKey(pClientSideData, pBuffer, "VER");

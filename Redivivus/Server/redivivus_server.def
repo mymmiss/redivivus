@@ -1,0 +1,24 @@
+LIBRARY redivivus_server
+EXPORTS
+    rd_result_string
+    rd_server_api_version
+    rd_server_config_init
+    rd_server_config_size
+    rd_server_create
+    rd_server_run
+    rd_server_request_stop
+    rd_server_post
+    rd_server_set_empty_game_idle
+    rd_server_get_stats
+    rd_server_destroy
+    rd_game_create
+    rd_game_create_ex
+    rd_game_close
+    rd_game_list
+    rd_game_get
+    rd_game_list_ex
+    rd_game_get_ex
+    rd_character_deliver
+    rd_character_refuse
+    rd_player_kick
+    rd_player_message
