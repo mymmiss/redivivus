@@ -182,7 +182,8 @@ inline void RestoreLivePage(::SGAMEDATA* pGame, ::UNIT* pPlayer, SCLIENT* pClien
          pItem;
          pItem = D2Common::INVENTORY::Inventory::GetNextItem(pItem)) {
         if (D2Common::ITEMS::Items::GetContainingInventoryPage(pItem) == INVENTORY_PAGE_STASH) {
-            GAME::SCmd::SendItemUnitEx(pClient, pPlayer, pItem, 4, (eD2ItemFlag)0, 0);
+            // Action 4 (PutInContainer) must use SCMD 0x9C (SendItemPutInContainer), NOT 0x9D!
+            GAME::SCmd::SendItemPutInContainer(pClient, pPlayer, pItem, (eD2ItemFlag)0);
         }
     }
 }
