@@ -248,7 +248,7 @@ void __fastcall AllocTxtLevels(D2PoolManagerStrc * pMemory) {
       {"end", FIELDTYPE_END, 0, 0, 0}
     };
     MonsterTbls::sgtDataTables.pTxtLevels = (D2LevelsTxt*)DataTbls::CompileTxt(pMemory, "levels", levels, &MonsterTbls::sgtDataTables.nTxtLevelsSize, 0x220);
-    if (MonsterTbls::sgtDataTables.nTxtLevelsSize >= 0x400) {
+    if (MonsterTbls::sgtDataTables.nTxtLevelsSize >= 0x800) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 199);
       exit(-1);
     }

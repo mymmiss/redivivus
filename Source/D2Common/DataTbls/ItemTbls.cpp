@@ -1460,7 +1460,7 @@ void __fastcall AllocTxtItemstatcost(D2PoolManagerStrc * pMemory) {
     };
     MonsterTbls::sgtDataTables.pTxtItemStatCostLink = Fog::Src::Excel::CreateTxtLinkStrc(".\\DATATBLS\\ItemTbls.cpp", 0x6b4);
     MonsterTbls::sgtDataTables.pTxtItemStatCost = (D2ItemStatCostTxt*)DataTbls::CompileTxt(pMemory, "itemstatcost", aFieldDefinitions, &MonsterTbls::sgtDataTables.nNumStats, 0x144);
-    if (MonsterTbls::sgtDataTables.nNumStats > MAX_STATS) {
+    if (MonsterTbls::sgtDataTables.nNumStats > 0x400) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x6b6);
       exit(-1);
     }

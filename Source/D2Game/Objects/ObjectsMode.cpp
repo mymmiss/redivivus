@@ -2755,23 +2755,34 @@ BOOL __fastcall OperateFuncPortal(D2ObjectOperateFnArg * pObjectParam) {
 
     ROOM* pRoom;
     POINT ptDest;
+    eD2LevelId eDestLevel = (eD2LevelId)pObjectParam->sArg.hObject->uTypeData.pUnitDataObject->nShrineId;
+    eAct eDestAct = D2Common::Drlg::DrlgGetActNum(eDestLevel);
+    GAME::Level::EnsureDrlgActLoaded(pObjectParam->sArg.pGame, (char)eDestAct);
     if (!pPairedPortal) {
-      eD2LevelId eLevelId = (eD2LevelId)pObjectParam->sArg.hObject->uTypeData.pUnitDataObject->nShrineId;
       int nSpawnX;
       int nSpawnY;
-      pRoom = D2Common::DUNGEON::Dungeon::SpawnUnit(pObjectParam->sArg.pGame->pAct[D2Common::Drlg::DrlgGetActNum(eLevelId)], eLevelId, 0, &nSpawnX, &nSpawnY, 3);
+      pRoom = D2Common::DUNGEON::Dungeon::SpawnUnit(pObjectParam->sArg.pGame->pAct[eDestAct], eDestLevel, 0, &nSpawnX, &nSpawnY, 3);
       ptDest.x = nSpawnX;
       ptDest.y = nSpawnY;
     } else {
       ptDest.x = D2Common::Units::UnitGetGameX(pPairedPortal);
       ptDest.y = D2Common::Units::UnitGetGameY(pPairedPortal);
       pRoom = D2Common::Units::UnitGetRoom(pPairedPortal);
+      eDestLevel = D2Common::DUNGEON::Dungeon::DrlgRoomGetLevelIdFromRoom(pRoom);
+      eDestAct = D2Common::Drlg::DrlgGetActNum(eDestLevel);
     }
 
     uint8_t nPortalFlags = D2Common::Units::GetObjectPortalFlags(pObjectParam->sArg.hObject) | 5;
     D2Common::Units::SetObjectPortalFlags(pObjectParam->sArg.hObject, nPortalFlags);
     if (D2Common::DUNGEON::Dungeon::DungeonTestRoomTown(D2Common::Units::UnitGetRoom(pObjectParam->hPlayer))) {
       Quests::QUESTS::OnPlayerEnteredArea(pObjectParam->sArg.pGame, D2Common::DUNGEON::Dungeon::DrlgRoomGetLevelIdFromRoom(D2Common::Units::UnitGetRoom(pObjectParam->hPlayer)), D2Common::DUNGEON::Dungeon::DrlgRoomGetLevelIdFromRoom(pRoom), pObjectParam->hPlayer);
+    }
+
+    SCLIENT* pClientCross = UNIT::SUnit::UnitGetClientDebug(pObjectParam->hPlayer, ".\\OBJECTS\\ObjMode.cpp", 0xf54);
+    if (pClientCross && eDestAct != GAME::Clients::GetAct(pClientCross)) {
+      GAME::Level::WarpToAct(pObjectParam->sArg.pGame, pClientCross, eDestLevel, 0);
+      UNIT::SUnit::InitUpdateEventAttachEventSound(pObjectParam->hPlayer, UNITEVENTCALLBACK_PERIODICSKILLS, nullptr);
+      return 1;
     }
 
     pRoom = D2Common::Collision::GetFreeCoordinatesWithNeighboorRooms(pRoom, &ptDest, D2Common::Units::UnitCalculateSizeX(pObjectParam->hPlayer), 0x1c09, 0);
