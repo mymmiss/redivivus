@@ -275,24 +275,144 @@ BOOL __fastcall EndScene1() {
     return 1;
 }
 
-BOOL __fastcall TC_BlitTrueColorBlock(DC6Block * pBlock, int nPosX, int nPosY, int nSkipLines, int nDrawLines, const uint32_t * pCropRect) {
-    const TrueColorFrameData* pPng = GetTrueColorFrameData(pBlock);
-    if (!pPng || !gpbTCBuffer || !gpbTCSnapshot || !gpbOffscreenBuffer) {
-      return FALSE;
+#include <objidl.h>
+#include <gdiplus.h>
+#include <string>
+#include <stdlib.h>
+#pragma comment(lib, "gdiplus.lib")
+
+static bool TC_EnsureGdiplusStarted() {
+    static bool s_bInit = false;
+    static bool s_bOk = false;
+    static ULONG_PTR s_token = 0;
+    if (!s_bInit) {
+      s_bInit = true;
+      Gdiplus::GdiplusStartupInput input;
+      s_bOk = (Gdiplus::GdiplusStartup(&s_token, &input, nullptr) == Gdiplus::Ok);
+    }
+    return s_bOk;
+}
+
+static bool TC_FileExistsA(const std::string& path) {
+    DWORD attr = GetFileAttributesA(path.c_str());
+    return (attr != INVALID_FILE_ATTRIBUTES) && !(attr & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static bool TC_ResolvePNGPath(const char* szPath, std::string& outPath) {
+    if (!szPath || !*szPath) return false;
+    std::string s(szPath);
+    for (char& c : s) {
+      if (c == '/') c = '\\';
+    }
+    if (TC_FileExistsA(s)) {
+      outPath = s;
+      return true;
+    }
+    std::string withData = std::string("data\\") + s;
+    if (TC_FileExistsA(withData)) {
+      outPath = withData;
+      return true;
+    }
+    std::string withGlobal = std::string("data\\global\\") + s;
+    if (TC_FileExistsA(withGlobal)) {
+      outPath = withGlobal;
+      return true;
+    }
+    return false;
+}
+
+extern "C" D2PngImage* __stdcall D2Gdi_LoadPNGDirect(const char* szPath) {
+    std::string resolved;
+    if (!TC_ResolvePNGPath(szPath, resolved)) {
+      return nullptr;
+    }
+    if (!TC_EnsureGdiplusStarted()) {
+      return nullptr;
+    }
+    int nLen = MultiByteToWideChar(CP_ACP, 0, resolved.c_str(), (int)resolved.size(), static_cast<LPWSTR>(nullptr), 0);
+    if (nLen <= 0) return nullptr;
+    std::wstring wpath(nLen, L'\0');
+    MultiByteToWideChar(CP_ACP, 0, resolved.c_str(), (int)resolved.size(), &wpath[0], nLen);
+
+    Gdiplus::Bitmap bmp(wpath.c_str(), FALSE);
+    if (bmp.GetLastStatus() != Gdiplus::Ok) {
+      return nullptr;
+    }
+    const UINT w = bmp.GetWidth();
+    const UINT h = bmp.GetHeight();
+    if (w == 0 || h == 0 || w > 4096 || h > 4096) {
+      return nullptr;
+    }
+    Gdiplus::Rect rect(0, 0, (INT)w, (INT)h);
+    Gdiplus::BitmapData data;
+    if (bmp.LockBits(&rect, Gdiplus::ImageLockModeRead, PixelFormat32bppARGB, &data) != Gdiplus::Ok) {
+      return nullptr;
+    }
+    D2PngImage* pOut = (D2PngImage*)malloc(sizeof(D2PngImage));
+    if (!pOut) {
+      bmp.UnlockBits(&data);
+      return nullptr;
+    }
+    pOut->nWidth = (int32_t)w;
+    pOut->nHeight = (int32_t)h;
+    pOut->pPixels = (uint32_t*)malloc((size_t)w * (size_t)h * sizeof(uint32_t));
+    if (!pOut->pPixels) {
+      bmp.UnlockBits(&data);
+      free(pOut);
+      return nullptr;
+    }
+    const uint8_t* pSrc = static_cast<const uint8_t*>(data.Scan0);
+    for (UINT y = 0; y < h; ++y) {
+      memcpy(pOut->pPixels + (size_t)y * w, pSrc + (size_t)y * data.Stride, (size_t)w * 4);
+    }
+    bmp.UnlockBits(&data);
+    return pOut;
+}
+
+extern "C" void __stdcall D2Gdi_FreePNGDirect(D2PngImage* pPng) {
+    if (!pPng) return;
+    if (pPng->pPixels) free(pPng->pPixels);
+    free(pPng);
+}
+
+static inline void TC_BlendPixel(uint32_t& dst, uint32_t src) {
+    const uint32_t a = src >> 24;
+    if (a == 0) return;
+    if (a == 255) {
+      dst = src;
+      return;
+    }
+    const uint32_t inv = 255u - a;
+    const uint32_t r = (((src >> 16) & 0xFFu) * a + ((dst >> 16) & 0xFFu) * inv + 127u) / 255u;
+    const uint32_t g = (((src >> 8) & 0xFFu) * a + ((dst >> 8) & 0xFFu) * inv + 127u) / 255u;
+    const uint32_t b = ((src & 0xFFu) * a + (dst & 0xFFu) * inv + 127u) / 255u;
+    dst = 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+
+extern "C" int __stdcall D2Gdi_BlitPNGDirect(
+    const D2PngImage* pPng,
+    int nDstLeft,
+    int nDstTop,
+    int nDstWidth,
+    int nDstHeight,
+    const uint32_t* pCropRect) {
+    if (!pPng || !pPng->pPixels || pPng->nWidth <= 0 || pPng->nHeight <= 0) {
+      return 0;
+    }
+    if (!gpbTCBuffer || !gpbTCSnapshot || !gpbOffscreenBuffer) {
+      return 0;
     }
 
-    // Bring 32-bit canvas up to date with everything drawn before this PNG.
     if (!gbTCFrameActive) {
       TC_EnsureStarted();
     } else {
       TC_Flush8BitDelta();
     }
 
-    const int nW = pPng->nWidth;
-    const int nH = pPng->nHeight;
-    // D2 DC6 anchor is bottom-left: bottom edge = nPosY + offsetY, top edge = bottom - nH + 1.
-    const int nDstLeft = nPosX + pBlock->nOffsetX;
-    const int nDstTop = nPosY + pBlock->nOffsetY - nH + 1;
+    const int nSW = pPng->nWidth;
+    const int nSH = pPng->nHeight;
+    const int nDW = (nDstWidth > 0) ? nDstWidth : nSW;
+    const int nDH = (nDstHeight > 0) ? nDstHeight : nSH;
 
     int nClipL = 0;
     int nClipT = 0;
@@ -305,37 +425,58 @@ BOOL __fastcall TC_BlitTrueColorBlock(DC6Block * pBlock, int nPosX, int nPosY, i
       if ((int)pCropRect[3] < nClipB) nClipB = (int)pCropRect[3];
     }
 
-    int nSrcYStart = nSkipLines > 0 ? nSkipLines : 0;
-    int nSrcYEnd = (nDrawLines >= 0) ? (nSrcYStart + nDrawLines) : nH;
-    if (nSrcYEnd > nH) nSrcYEnd = nH;
-
-    for (int sy = nSrcYStart; sy < nSrcYEnd; ++sy) {
-      const int dy = nDstTop + sy;
-      if (dy < nClipT || dy >= nClipB) continue;
-      const uint32_t* pSrcRow = pPng->aPixels + (size_t)sy * nW;
-      uint32_t* pDstRow = gpbTCBuffer + (size_t)dy * gnBufferWidth;
-      for (int sx = 0; sx < nW; ++sx) {
-        const int dx = nDstLeft + sx;
-        if (dx < nClipL || dx >= nClipR) continue;
-        const uint32_t src = pSrcRow[sx];
-        const uint32_t a = src >> 24;
-        if (a == 0) continue;
-        if (a == 255) {
-          pDstRow[dx] = src;
-        } else {
-          const uint32_t dst = pDstRow[dx];
-          const uint32_t inv = 255u - a;
-          const uint32_t r = (((src >> 16) & 0xFFu) * a + ((dst >> 16) & 0xFFu) * inv + 127u) / 255u;
-          const uint32_t g = (((src >> 8) & 0xFFu) * a + ((dst >> 8) & 0xFFu) * inv + 127u) / 255u;
-          const uint32_t b = ((src & 0xFFu) * a + (dst & 0xFFu) * inv + 127u) / 255u;
-          pDstRow[dx] = 0xFF000000u | (r << 16) | (g << 8) | b;
+    if (nDW == nSW && nDH == nSH) {
+      for (int sy = 0; sy < nSH; ++sy) {
+        const int dy = nDstTop + sy;
+        if (dy < nClipT || dy >= nClipB) continue;
+        const uint32_t* pSrcRow = pPng->pPixels + (size_t)sy * nSW;
+        uint32_t* pDstRow = gpbTCBuffer + (size_t)dy * gnBufferWidth;
+        for (int sx = 0; sx < nSW; ++sx) {
+          const int dx = nDstLeft + sx;
+          if (dx < nClipL || dx >= nClipR) continue;
+          TC_BlendPixel(pDstRow[dx], pSrcRow[sx]);
+        }
+      }
+    } else {
+      for (int y = 0; y < nDH; ++y) {
+        const int dy = nDstTop + y;
+        if (dy < nClipT || dy >= nClipB) continue;
+        const float fy = (float)y * (float)(nSH - 1) / (float)(nDH > 1 ? nDH - 1 : 1);
+        const int sy0 = (int)fy;
+        const int sy1 = (sy0 + 1 < nSH) ? sy0 + 1 : sy0;
+        const float ty = fy - (float)sy0;
+        const uint32_t* pRow0 = pPng->pPixels + (size_t)sy0 * nSW;
+        const uint32_t* pRow1 = pPng->pPixels + (size_t)sy1 * nSW;
+        uint32_t* pDstRow = gpbTCBuffer + (size_t)dy * gnBufferWidth;
+        for (int x = 0; x < nDW; ++x) {
+          const int dx = nDstLeft + x;
+          if (dx < nClipL || dx >= nClipR) continue;
+          const float fx = (float)x * (float)(nSW - 1) / (float)(nDW > 1 ? nDW - 1 : 1);
+          const int sx0 = (int)fx;
+          const int sx1 = (sx0 + 1 < nSW) ? sx0 + 1 : sx0;
+          const float tx = fx - (float)sx0;
+          const uint32_t c00 = pRow0[sx0], c10 = pRow0[sx1];
+          const uint32_t c01 = pRow1[sx0], c11 = pRow1[sx1];
+          auto interp = [&](int shift) -> uint32_t {
+            const float v00 = (float)((c00 >> shift) & 0xFFu);
+            const float v10 = (float)((c10 >> shift) & 0xFFu);
+            const float v01 = (float)((c01 >> shift) & 0xFFu);
+            const float v11 = (float)((c11 >> shift) & 0xFFu);
+            const float top = v00 + (v10 - v00) * tx;
+            const float bot = v01 + (v11 - v01) * tx;
+            int iv = (int)(top + (bot - top) * ty + 0.5f);
+            if (iv < 0) iv = 0;
+            if (iv > 255) iv = 255;
+            return (uint32_t)iv;
+          };
+          const uint32_t src = (interp(24) << 24) | (interp(16) << 16) | (interp(8) << 8) | interp(0);
+          TC_BlendPixel(pDstRow[dx], src);
         }
       }
     }
 
-    // Snapshot 8-bit buffer so anything drawn AFTER this PNG (items/text/cursor) flushes on top!
     memcpy(gpbTCSnapshot, gpbOffscreenBuffer, (size_t)gnBufferWidth * (size_t)gnBufferHeight);
-    return TRUE;
+    return 1;
 }
 
 BOOL __fastcall EndScene2() {

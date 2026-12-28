@@ -2,6 +2,7 @@
 
 #include "Source/D2Client/UI/Inv.h"
 #include "Source/D2Headers/PagedStash.h"
+#include "Source/D2Headers/TrueColorPNG.h"
 #include "Source/D2Client/Core/Archive.h"
 #include "Source/D2Client/Engine/Cursor.h"
 #include "Source/D2Client/D2ClientRoot.h"
@@ -7622,15 +7623,28 @@ void __stdcall DrawInventory() {
       }
     }
 
-    sGfxData.pDC6 = Panel::InvChar;
-    sGfxData.dwCel = 4;
-    D2gfx::D2GFX::DrawImage(&sGfxData, ui::ScreenSizeX - gnPanelOffsetX - 0x140, ScreenSizeY + gnPanelOffsetY - 0xe0, -1, DRAW_SOLID, nullptr);
-    sGfxData.dwCel = 5;
-    D2gfx::D2GFX::DrawImage(&sGfxData, ui::ScreenSizeX - gnPanelOffsetX - 0x40, ScreenSizeY + gnPanelOffsetY - 0xe0, -1, DRAW_SOLID, nullptr);
-    sGfxData.dwCel = 6;
-    D2gfx::D2GFX::DrawImage(&sGfxData, ui::ScreenSizeX - gnPanelOffsetX - 0x140, ScreenSizeY + gnPanelOffsetY - 0x30, -1, DRAW_SOLID, nullptr);
-    sGfxData.dwCel = 7;
-    D2gfx::D2GFX::DrawImage(&sGfxData, ui::ScreenSizeX - gnPanelOffsetX - 0x40, ScreenSizeY + gnPanelOffsetY - 0x30, -1, DRAW_SOLID, nullptr);
+    // Direct true-color PNG inventory panel (single un-sliced file, no DC6 wrapper).
+    static bool s_bInvPngTried = false;
+    static D2PngImage* s_pInvPanelPng = nullptr;
+    if (!s_bInvPngTried) {
+      s_bInvPngTried = true;
+      s_pInvPanelPng = D2Gdi_LoadPNGDirect("data\\local\\ui\\invchar6.png");
+    }
+    if (s_pInvPanelPng) {
+      const int32_t nInvLeft = ui::ScreenSizeX - gnPanelOffsetX - 0x140;
+      const int32_t nInvTop = ScreenSizeY + gnPanelOffsetY - 0x1e0;
+      D2Gdi_BlitPNGDirect(s_pInvPanelPng, nInvLeft, nInvTop, 320, 432, nullptr);
+    } else {
+      sGfxData.pDC6 = Panel::InvChar;
+      sGfxData.dwCel = 4;
+      D2gfx::D2GFX::DrawImage(&sGfxData, ui::ScreenSizeX - gnPanelOffsetX - 0x140, ScreenSizeY + gnPanelOffsetY - 0xe0, -1, DRAW_SOLID, nullptr);
+      sGfxData.dwCel = 5;
+      D2gfx::D2GFX::DrawImage(&sGfxData, ui::ScreenSizeX - gnPanelOffsetX - 0x40, ScreenSizeY + gnPanelOffsetY - 0xe0, -1, DRAW_SOLID, nullptr);
+      sGfxData.dwCel = 6;
+      D2gfx::D2GFX::DrawImage(&sGfxData, ui::ScreenSizeX - gnPanelOffsetX - 0x140, ScreenSizeY + gnPanelOffsetY - 0x30, -1, DRAW_SOLID, nullptr);
+      sGfxData.dwCel = 7;
+      D2gfx::D2GFX::DrawImage(&sGfxData, ui::ScreenSizeX - gnPanelOffsetX - 0x40, ScreenSizeY + gnPanelOffsetY - 0x30, -1, DRAW_SOLID, nullptr);
+    }
 
     InitializeiInventoryPages();
 

@@ -6,8 +6,6 @@
 #include "Source/D2Win/D2Win.h"
 #include "Source/Fog/Fog.h"
 #include "Source/D2Headers/d2_platform.h"
-#define D2_TRUECOLOR_PNG_IMPL
-#include "Source/D2Headers/TrueColorPNG.h"
 
 #define DEFAULT_SECURITY_COOKIE 0xBB40E64E
 
@@ -21,10 +19,6 @@ namespace D2Client::Core::Archive {
 // @sourcefile .\CORE\ARCHIVE.CPP
 // 1.14d mac: 0005cf38
 DC6 * __fastcall ImageLoadDC6Ex(char * szFilename, BOOL bUseDccExtension) {
-    // Prefer true-color PNG replacement (<stem>.png or <stem>_0.png, ...) when present on disk.
-    if (DC6* pPng = D2TrueColorPNG::LoadTrueColorPNGAsDC6(szFilename)) {
-      return pPng;
-    }
     char aFullName[260];
     strcpy(aFullName, szFilename);
     strcat(aFullName, D2CMP::SRC::SpriteCache::ImageReturnImageExtension(bUseDccExtension));
@@ -49,10 +43,6 @@ DC6 * __fastcall ImageLoadWeatherDC6ToPointer(char * szFilename, uint32_t * pnSi
 // @sourcefile .\CORE\ARCHIVE.CPP
 // 1.14d mac: 0005d0c1
 void __fastcall DC6FreeAndDelete(DC6 * pDC6) {
-    if (IsTrueColorDC6(pDC6)) {
-      D2_FREE_AT(pDC6, ".\\CORE\\ARCHIVE.CPP", 0x7a);
-      return;
-    }
     D2CMP::SRC::CelCmp::DeleteCellFile(pDC6);
     if (!pDC6) {
       return;
