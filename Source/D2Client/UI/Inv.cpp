@@ -7660,6 +7660,9 @@ void __stdcall DrawInventory() {
     ::UNIT* pPlayer = UNIT::Player::GetPlayerUnitUI();
     D2InventoryStrc* pInventory = pPlayer->pInventory;
 
+    // When a direct true-color PNG inventory panel is active, skip the old 8-bit black empty-slot
+    // silhouette boxes so the PNG artwork shows cleanly without overlapping dark squares.
+    if (!s_pInvPanelPng) {
     if (!D2Common::INVENTORY::Inventory::INVENTORYGetBodyItemByLocation(pInventory, 3)) {
       sGfxData.pDC6 = gpInvMercHelmetSlotImage;
       sGfxData.dwCel = 0;
@@ -7755,6 +7758,7 @@ void __stdcall DrawInventory() {
         D2gfx::D2GFX::DrawImage(&sGfxData, gaPlayerBodySlotScreenCoords[4].nLeft + gnHirelingRArmSlotImageOffsetX, gaPlayerBodySlotScreenCoords[4].nBottom + gnHirelingRArmSlotImageOffsetY, -1, DRAW_SOLID, nullptr);
       }
     }
+    } // end if (!s_pInvPanelPng)
 
     if (sgInventoryMode == 11 && gpInvShopTabImage) {
       sGfxData.pDC6 = gpInvShopTabImage;
