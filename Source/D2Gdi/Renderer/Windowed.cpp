@@ -14,6 +14,8 @@
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Headers/d2_platform.h"
 #include "Source/D2Headers/TrueColorPNG.h"
+#include "Source/D2Headers/DisplayConfig.h"
+#include "Source/D2Gdi/Renderer/D3D11Presenter.h"
 #include "Source/D2Gdi/Renderer/Windowed.data.h"
 
 #ifndef min
@@ -165,17 +167,21 @@ static void __stdcall AllocDIBSection(int nResolutionMode) {
       Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x6f);
       exit(-1);
     }
-    if (nResolutionMode) {
-      if (nResolutionMode != 3) {
-        nWidth = 800;
-        nHeight = 600;
-      } else {
-        nWidth = 0x540;
-        nHeight = 700;
-      }
+    if (nResolutionMode == 0) {
+      nWidth = 640;
+      nHeight = 480;
+    } else if (nResolutionMode == 1) {
+      nWidth = 800;   // Out-of-game menus (vanilla 800x600 art, zero black borders)
+      nHeight = 600;
+    } else if (nResolutionMode == 2) {
+      nWidth = 1024;  // In-game expansion canvas (exact 2x512x720 panels + 48px HUD)
+      nHeight = 768;
+    } else if (nResolutionMode == 3) {
+      nWidth = 0x540;
+      nHeight = 700;
     } else {
-      nWidth = 0x280;
-      nHeight = 0x1e0;
+      nWidth = 800;
+      nHeight = 600;
     }
 
     gnBufferWidth = nWidth;
@@ -229,6 +235,7 @@ BOOL __fastcall CheckCutScene() {
 
 BOOL __stdcall WindowedDestroyWindow() {
     FreeDebugFont();
+    D2D3D11::GetPresenter().Shutdown();
     /* HGDIOBJ ho for DeleteObject */ DeleteObject(RENDERER_WINDOWED_hDIBitmap);
     TC_FreeBuffers();
     gpbOffscreenBuffer = 0;
@@ -279,6 +286,7 @@ BOOL __fastcall EndScene1() {
 #include <gdiplus.h>
 #include <string>
 #include <stdlib.h>
+#include <math.h>
 #pragma comment(lib, "gdiplus.lib")
 
 static bool TC_EnsureGdiplusStarted() {
@@ -479,27 +487,814 @@ extern "C" int __stdcall D2Gdi_BlitPNGDirect(
     return 1;
 }
 
+// =========================================================================
+// Modern TrueType font rendering, brightness/gamma LUT, custom resolution,
+// custom refresh rate/FPS pacer, and compact Ctrl+O settings overlay.
+// =========================================================================
+static bool gbDisplayWindowApplied = false;
+static int  gnAppliedW = 0;
+static int  gnAppliedH = 0;
+static int  gnAppliedBorderless = -1;
+static bool gbOptionsOpen = false;
+static int  gnEscMenuAction = 0;
+static int  gnEscMenuActiveFrame = 0;
+static int  gnEscTab = 0; // 0=display, 1=sound
+static int  gnEscSliderDrag = 0; // 0=none, 1=brightness, 2=contrast, 3=masterVol, 4=musicVol, 5=sharpness, 6=saturation
+static int  gnEscMasterVol = 100;
+static int  gnEscMusicVol = 100;
+static bool gbEscAudioSynced = false;
+static bool gbEscAudioDirty = false;
+static bool gbPrevLBtn = false;
+static uint8_t gaGammaLUT[256];
+static float gfGammaLUTValue = -1.0f;
+static float gfContrastLUTValue = -1.0f;
+
+extern "C" void __stdcall D2Gdi_SetEscMenuActive(int bActive) {
+    gbOptionsOpen = (bActive != 0);
+    if (gbOptionsOpen) {
+      gnEscMenuActiveFrame = 2; // stay active across current+next frame
+    } else {
+      gnEscSliderDrag = 0;
+      gbEscAudioSynced = false;
+    }
+}
+
+extern "C" int __stdcall D2Gdi_PollEscMenuAction() {
+    int a = gnEscMenuAction;
+    gnEscMenuAction = 0;
+    return a;
+}
+
+extern "C" void __stdcall D2Gdi_SyncEscAudio(int nMasterVol, int nMusicVol) {
+    if (!gbEscAudioSynced && gnEscSliderDrag < 3) {
+      gbEscAudioSynced = true;
+      gnEscMasterVol = nMasterVol < 0 ? 0 : (nMasterVol > 100 ? 100 : nMasterVol);
+      gnEscMusicVol = nMusicVol < 0 ? 0 : (nMusicVol > 100 ? 100 : nMusicVol);
+    }
+}
+
+extern "C" int __stdcall D2Gdi_PollEscAudioChanged(int* pOutMasterVol, int* pOutMusicVol) {
+    if (!gbEscAudioDirty) return 0;
+    gbEscAudioDirty = false;
+    if (pOutMasterVol) *pOutMasterVol = gnEscMasterVol;
+    if (pOutMusicVol) *pOutMusicVol = gnEscMusicVol;
+    return 1;
+}
+
+extern "C" int __stdcall D2Gdi_GetBufferSize(int* pOutW, int* pOutH) {
+    if (gnBufferWidth <= 0 || gnBufferHeight <= 0) return 0;
+    if (pOutW) *pOutW = gnBufferWidth;
+    if (pOutH) *pOutH = gnBufferHeight;
+    return 1;
+}
+
+extern "C" int __stdcall D2Gdi_MapClientToGame(void* hWndVoid, int inX, int inY, int* pOutX, int* pOutY) {
+    HWND hWnd = (HWND)hWndVoid;
+    if (!hWnd || gnBufferWidth <= 0 || gnBufferHeight <= 0) return 0;
+    RECT rc;
+    if (!GetClientRect(hWnd, &rc)) return 0;
+    const int cw = rc.right - rc.left;
+    const int ch = rc.bottom - rc.top;
+    if (cw <= 0 || ch <= 0) return 0;
+
+    int vpX = 0, vpY = 0, vpW = cw, vpH = ch;
+    D2Display::CalcAspectViewport4x3(cw, ch, gnBufferWidth, gnBufferHeight, vpX, vpY, vpW, vpH);
+    if (vpW <= 0 || vpH <= 0) return 0;
+
+    int gx = (int)((float)(inX - vpX) * (float)gnBufferWidth / (float)vpW);
+    int gy = (int)((float)(inY - vpY) * (float)gnBufferHeight / (float)vpH);
+    if (gx < 0) gx = 0;
+    if (gy < 0) gy = 0;
+    if (gx >= gnBufferWidth)  gx = gnBufferWidth - 1;
+    if (gy >= gnBufferHeight) gy = gnBufferHeight - 1;
+    if (pOutX) *pOutX = gx;
+    if (pOutY) *pOutY = gy;
+    return 1;
+}
+
+static void TC_UpdateGammaLUT(float brightness, float contrast) {
+    if (brightness < 0.50f) brightness = 0.50f;
+    if (brightness > 2.00f) brightness = 2.00f;
+    if (contrast < 0.50f) contrast = 0.50f;
+    if (contrast > 1.50f) contrast = 1.50f;
+    if (fabsf(brightness - gfGammaLUTValue) < 0.001f && fabsf(contrast - gfContrastLUTValue) < 0.001f) return;
+    gfGammaLUTValue = brightness;
+    gfContrastLUTValue = contrast;
+    const float inv = 1.0f / brightness;
+    for (int i = 0; i < 256; ++i) {
+      float v = powf((float)i / 255.0f, inv);
+      v = (v - 0.5f) * contrast + 0.5f;
+      v = v * 255.0f + 0.5f;
+      if (v < 0.0f) v = 0.0f;
+      if (v > 255.0f) v = 255.0f;
+      gaGammaLUT[i] = (uint8_t)v;
+    }
+}
+
+static void TC_ApplyGammaToBuffer() {
+    const D2DisplayConfig& cfg = D2Display::Get();
+    if (fabsf(cfg.brightness - 1.00f) < 0.005f && fabsf(cfg.contrast - 1.00f) < 0.005f) return;
+    if (!gpbTCBuffer) return;
+    TC_UpdateGammaLUT(cfg.brightness, cfg.contrast);
+    const size_t nPixels = (size_t)gnBufferWidth * (size_t)gnBufferHeight;
+    for (size_t i = 0; i < nPixels; ++i) {
+      const uint32_t c = gpbTCBuffer[i];
+      const uint32_t r = gaGammaLUT[(c >> 16) & 0xFFu];
+      const uint32_t g = gaGammaLUT[(c >> 8) & 0xFFu];
+      const uint32_t b = gaGammaLUT[c & 0xFFu];
+      gpbTCBuffer[i] = (c & 0xFF000000u) | (r << 16) | (g << 8) | b;
+    }
+}
+
+static void TC_ApplyWindowSize(HWND hWnd) {
+    if (!hWnd) return;
+    const D2DisplayConfig& cfg = D2Display::Get();
+    if (gbDisplayWindowApplied && gnAppliedW == cfg.windowWidth && gnAppliedH == cfg.windowHeight && gnAppliedBorderless == cfg.borderless) {
+      return;
+    }
+    gbDisplayWindowApplied = true;
+    gnAppliedW = cfg.windowWidth;
+    gnAppliedH = cfg.windowHeight;
+    gnAppliedBorderless = cfg.borderless;
+
+    LONG style = GetWindowLongA(hWnd, GWL_STYLE);
+    if (cfg.borderless) {
+      style &= ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU);
+      style |= WS_POPUP;
+    } else {
+      style &= ~WS_POPUP;
+      style |= (WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX);
+    }
+    SetWindowLongA(hWnd, GWL_STYLE, style);
+
+    RECT rc = { 0, 0, cfg.windowWidth, cfg.windowHeight };
+    AdjustWindowRect(&rc, (DWORD)style, FALSE);
+    const int winW = rc.right - rc.left;
+    const int winH = rc.bottom - rc.top;
+    const int scrW = GetSystemMetrics(SM_CXSCREEN);
+    const int scrH = GetSystemMetrics(SM_CYSCREEN);
+    const int posX = cfg.borderless ? 0 : (scrW > winW ? (scrW - winW) / 2 : 0);
+    const int posY = cfg.borderless ? 0 : (scrH > winH ? (scrH - winH) / 2 : 0);
+    SetWindowPos(hWnd, HWND_TOP, posX, posY, winW, winH, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+}
+
+static void TC_PaceFrameRate() {
+    const int fps = D2Display::Get().targetFPS;
+    if (fps <= 0) return;
+    static LARGE_INTEGER s_freq = {};
+    static LARGE_INTEGER s_prev = {};
+    if (s_freq.QuadPart == 0) {
+      QueryPerformanceFrequency(&s_freq);
+      QueryPerformanceCounter(&s_prev);
+      return;
+    }
+    const LONGLONG targetTicks = s_freq.QuadPart / fps;
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    const LONGLONG elapsed = now.QuadPart - s_prev.QuadPart;
+    if (elapsed < targetTicks) {
+      const double remMs = (double)(targetTicks - elapsed) * 1000.0 / (double)s_freq.QuadPart;
+      if (remMs > 2.0) {
+        Sleep((DWORD)(remMs - 1.5));
+      }
+      do {
+        QueryPerformanceCounter(&now);
+      } while (now.QuadPart - s_prev.QuadPart < targetTicks);
+    }
+    s_prev = now;
+}
+
+static uint32_t TC_D2ColorToARGB(int colorCode) {
+    switch (colorCode) {
+      case 0:  return 0xFFFFFFFFu; // White
+      case 1:  return 0xFFFF4D4Du; // Red
+      case 2:  return 0xFF00FF00u; // Green
+      case 3:  return 0xFF6969FFu; // Blue (Magic)
+      case 4:  return 0xFFC7B377u; // Gold (Unique)
+      case 5:  return 0xFF808080u; // Grey
+      case 6:  return 0xFF202020u; // Black
+      case 7:  return 0xFFD0C090u; // Tan
+      case 8:  return 0xFFFFA500u; // Orange (Crafted)
+      case 9:  return 0xFFFFFF64u; // Yellow (Rare)
+      case 10: return 0xFF008000u; // Dark Green
+      case 11: return 0xFFAA44FFu; // Purple
+      case 12: return 0xFF00C800u; // Dark Green 2
+      default: return 0xFFFFFFFFu;
+    }
+}
+
+static float TC_MapD2FontSize(int nFontId) {
+    float base = 13.5f;
+    switch (nFontId) {
+      case 0:  base = 11.5f; break; // Font8
+      case 1:  base = 13.5f; break; // Font16
+      case 2:  base = 22.0f; break; // Font30
+      case 3:  base = 28.0f; break; // Font42
+      case 4:  base = 11.0f; break; // Formal10
+      case 5:  base = 15.0f; break; // Formal12
+      case 6:  base = 10.5f; break; // Font6
+      case 7:  base = 16.5f; break; // Exocet10
+      case 8:  base = 11.5f; break; // FontRidiculous
+      case 9:  base = 13.0f; break; // Exocet8
+      case 10: base = 13.0f; break;
+      case 11: base = 13.5f; break;
+      case 12: base = 14.5f; break;
+      case 13: base = 12.5f; break;
+      default: base = 13.5f; break;
+    }
+    return base * D2Display::Get().fontSizeScale;
+}
+
+static int TC_ParseColorChar(uint16_t ch) {
+    if (ch >= L'0' && ch <= L'9') return ch - L'0';
+    if (ch == L':') return 10;
+    if (ch == L';') return 11;
+    if (ch == L'<') return 12;
+    return -1;
+}
+
+static void TC_StripD2Colors(const uint16_t* wszIn, std::wstring& out) {
+    out.clear();
+    if (!wszIn) return;
+    for (const uint16_t* p = wszIn; *p; ++p) {
+      if (*p == 0x00FF && p[1] == L'c' && p[2]) {
+        p += 2;
+        continue;
+      }
+      out.push_back((wchar_t)*p);
+    }
+}
+
+extern "C" int __stdcall D2Gdi_MeasureModernText(const uint16_t* wszText, int nFontId) {
+    if (!wszText || !*wszText || !TC_EnsureGdiplusStarted()) return 0;
+    std::wstring plain;
+    TC_StripD2Colors(wszText, plain);
+    if (plain.empty()) return 0;
+
+    const D2DisplayConfig& cfg = D2Display::Get();
+    wchar_t wfont[64] = L"Microsoft YaHei UI";
+    MultiByteToWideChar(CP_ACP, 0, cfg.fontName, -1, (LPWSTR)wfont, 64);
+
+    Gdiplus::Font font(wfont, TC_MapD2FontSize(nFontId), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    HDC hdc = GetDC(nullptr);
+    Gdiplus::Graphics g(hdc);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+    Gdiplus::StringFormat fmt(Gdiplus::StringFormat::GenericTypographic());
+    fmt.SetFormatFlags(fmt.GetFormatFlags() | Gdiplus::StringFormatFlagsMeasureTrailingSpaces);
+    Gdiplus::RectF bounds;
+    g.MeasureString(plain.c_str(), (INT)plain.size(), &font, Gdiplus::PointF(0, 0), &fmt, &bounds);
+    ReleaseDC(nullptr, hdc);
+    return (int)(bounds.Width + 0.5f);
+}
+
+extern "C" void __stdcall D2Gdi_DrawModernText(const uint16_t* wszText, int nX, int nY, int nFontId, int nDefaultColor, int bCentered) {
+    if (!wszText || !*wszText || !RENDERER_WINDOWED_hTCDIBitmap || !gpbTCBuffer || !TC_EnsureGdiplusStarted()) return;
+    if (!gbTCFrameActive) {
+      TC_EnsureStarted();
+    } else {
+      TC_Flush8BitDelta();
+    }
+
+    const D2DisplayConfig& cfg = D2Display::Get();
+    wchar_t wfont[64] = L"Microsoft YaHei UI";
+    MultiByteToWideChar(CP_ACP, 0, cfg.fontName, -1, (LPWSTR)wfont, 64);
+    const float fSize = TC_MapD2FontSize(nFontId);
+    Gdiplus::Font font(wfont, fSize, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    Gdiplus::StringFormat fmt(Gdiplus::StringFormat::GenericTypographic());
+    fmt.SetFormatFlags(fmt.GetFormatFlags() | Gdiplus::StringFormatFlagsMeasureTrailingSpaces);
+
+    Gdiplus::Bitmap surface(gnBufferWidth, gnBufferHeight, gnBufferWidth * 4, PixelFormat32bppARGB, (BYTE*)gpbTCBuffer);
+    Gdiplus::Graphics g(&surface);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
+
+    // D2 font Y coordinate is baseline; convert to top-left for GDI+.
+    const float fLineH = fSize * 1.18f;
+    float curY = (float)nY - fSize * 0.92f;
+    int curColor = nDefaultColor;
+
+    // Split by '\n' and render colored spans with crisp 1px drop shadow.
+    const uint16_t* pLine = wszText;
+    while (*pLine) {
+      const uint16_t* pEnd = pLine;
+      while (*pEnd && *pEnd != L'\n') ++pEnd;
+
+      float curX = (float)nX;
+      if (bCentered) {
+        std::wstring plain;
+        for (const uint16_t* q = pLine; q < pEnd; ++q) {
+          if (*q == 0x00FF && (q + 2) < pEnd && q[1] == L'c') { q += 2; continue; }
+          plain.push_back((wchar_t)*q);
+        }
+        Gdiplus::RectF b;
+        g.MeasureString(plain.c_str(), (INT)plain.size(), &font, Gdiplus::PointF(0, 0), &fmt, &b);
+        curX -= b.Width * 0.5f;
+      }
+
+      const uint16_t* p = pLine;
+      Gdiplus::SolidBrush shadowBrush(Gdiplus::Color(220, 0, 0, 0));
+      while (p < pEnd) {
+        if (*p == 0x00FF && (p + 2) < pEnd && p[1] == L'c') {
+          int nc = TC_ParseColorChar(p[2]);
+          if (nc >= 0) curColor = nc;
+          p += 3;
+          continue;
+        }
+        const uint16_t* sStart = p;
+        while (p < pEnd && !(*p == 0x00FF && (p + 2) < pEnd && p[1] == L'c')) ++p;
+        const int nSpan = (int)(p - sStart);
+        if (nSpan > 0) {
+          Gdiplus::SolidBrush fgBrush(Gdiplus::Color(TC_D2ColorToARGB(curColor)));
+          g.DrawString((const WCHAR*)sStart, nSpan, &font, Gdiplus::PointF(curX + 1.0f, curY + 1.0f), &fmt, &shadowBrush);
+          g.DrawString((const WCHAR*)sStart, nSpan, &font, Gdiplus::PointF(curX, curY), &fmt, &fgBrush);
+          Gdiplus::RectF b;
+          g.MeasureString((const WCHAR*)sStart, nSpan, &font, Gdiplus::PointF(0, 0), &fmt, &b);
+          curX += b.Width;
+        }
+      }
+
+      curY += fLineH;
+      pLine = (*pEnd == L'\n') ? (pEnd + 1) : pEnd;
+    }
+
+    if (gpbTCSnapshot && gpbOffscreenBuffer) {
+      memcpy(gpbTCSnapshot, gpbOffscreenBuffer, (size_t)gnBufferWidth * (size_t)gnBufferHeight);
+    }
+}
+
+static bool TC_GetMenuCursorPos(int& outX, int& outY) {
+    if (!gnGlideWindowHandle) return false;
+    POINT pt;
+    if (!GetCursorPos(&pt)) return false;
+    if (!ScreenToClient(gnGlideWindowHandle, &pt)) return false;
+    return D2Gdi_MapClientToGame(gnGlideWindowHandle, pt.x, pt.y, &outX, &outY) != 0;
+}
+
+static inline bool TC_PtInRect(int mx, int my, int x, int y, int w, int h) {
+    return mx >= x && mx < x + w && my >= y && my < y + h;
+}
+
+static void TC_HandleOptionsInput() {
+    if (gnEscMenuActiveFrame > 0) {
+      --gnEscMenuActiveFrame;
+    } else {
+      gbOptionsOpen = false;
+      gnEscSliderDrag = 0;
+    }
+    if (!gbOptionsOpen) {
+      gbPrevLBtn = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+      return;
+    }
+
+    int mx = 0, my = 0;
+    if (!TC_GetMenuCursorPos(mx, my)) return;
+    const bool bLBtn = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    const bool bClick = bLBtn && !gbPrevLBtn;
+    gbPrevLBtn = bLBtn;
+
+    const int winW = 660;
+    const int winH = 446;
+    const int winX = (gnBufferWidth - winW) / 2;
+    const int winY = (gnBufferHeight - winH) / 2;
+    const int sideW = 148;
+    const int contentX = winX + sideW + 24;
+    const int contentW = winW - sideW - 48;
+
+    D2DisplayConfig& cfg = D2Display::Get();
+    cfg.modernFont = 1; // Always keep modern font rendering enabled.
+    bool changed = false;
+
+    // Close 'X' button (top-right)
+    if (bClick && TC_PtInRect(mx, my, winX + winW - 36, winY + 10, 24, 24)) {
+      gnEscMenuAction = 1;
+      return;
+    }
+
+    // Left sidebar navigation
+    if (bClick) {
+      if (TC_PtInRect(mx, my, winX + 10, winY + 62, sideW - 20, 34)) {
+        gnEscMenuAction = 1; // Resume game
+        return;
+      }
+      if (TC_PtInRect(mx, my, winX + 10, winY + 106, sideW - 20, 34)) {
+        gnEscTab = 0; // Display settings
+        gnEscSliderDrag = 0;
+        return;
+      }
+      if (TC_PtInRect(mx, my, winX + 10, winY + 150, sideW - 20, 34)) {
+        gnEscTab = 1; // Sound settings
+        gnEscSliderDrag = 0;
+        return;
+      }
+      if (TC_PtInRect(mx, my, winX + 10, winY + 194, sideW - 20, 34)) {
+        gnEscMenuAction = 2; // Key bindings
+        return;
+      }
+      if (TC_PtInRect(mx, my, winX + 10, winY + winH - 52, sideW - 20, 34)) {
+        gnEscMenuAction = 3; // Save & exit
+        return;
+      }
+    }
+
+    const int sX = contentX + 128;
+    const int sW = contentW - 128 - 64;
+
+    if (!bLBtn) {
+      if (gnEscSliderDrag == 1 || gnEscSliderDrag == 2 || gnEscSliderDrag == 5 || gnEscSliderDrag == 6) D2Display::Save("display.ini");
+      gnEscSliderDrag = 0;
+    }
+
+    if (gnEscTab == 0) {
+      // Pure 4:3 resolution presets up to 2880x2160 (zero black bars in windowed mode!)
+      static const int kRes[][2] = { {960, 720}, {1280, 960}, {1440, 1080}, {1920, 1440}, {2880, 2160} };
+      if (bClick) {
+        int bx = contentX;
+        int by = winY + 94;
+        for (int i = 0; i < 5; ++i) {
+          const int bw = 82;
+          if (TC_PtInRect(mx, my, bx, by, bw, 28)) {
+            cfg.windowWidth = kRes[i][0];
+            cfg.windowHeight = kRes[i][1];
+            changed = true;
+          }
+          bx += bw + 8;
+        }
+      }
+
+      // Borderless toggle switch
+      if (bClick && TC_PtInRect(mx, my, contentX + contentW - 56, winY + 144, 56, 26)) {
+        cfg.borderless = cfg.borderless ? 0 : 1;
+        changed = true;
+      }
+
+      // Refresh rate / FPS pills
+      static const int kFps[] = { 60, 120, 144, 165, 240, 0 };
+      if (bClick) {
+        int bx = contentX;
+        int by = winY + 216;
+        for (int i = 0; i < 6; ++i) {
+          const int bw = 66;
+          if (TC_PtInRect(mx, my, bx, by, bw, 28)) {
+            cfg.targetFPS = kFps[i];
+            changed = true;
+          }
+          bx += bw + 8;
+        }
+      }
+
+      // Sliders: Brightness (Gamma), Contrast, Saturation & CAS Sharpness
+      const int brightY   = winY + 250;
+      const int contrastY = winY + 286;
+      const int satY      = winY + 322;
+      const int sharpY    = winY + 358;
+      if (bClick) {
+        if (TC_PtInRect(mx, my, sX - 8, brightY - 6, sW + 16, 26)) gnEscSliderDrag = 1;
+        else if (TC_PtInRect(mx, my, sX - 8, contrastY - 6, sW + 16, 26)) gnEscSliderDrag = 2;
+        else if (TC_PtInRect(mx, my, sX - 8, satY - 6, sW + 16, 26)) gnEscSliderDrag = 6;
+        else if (TC_PtInRect(mx, my, sX - 8, sharpY - 6, sW + 16, 26)) gnEscSliderDrag = 5;
+      }
+      if (gnEscSliderDrag == 1) {
+        float t = (float)(mx - sX) / (float)sW;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        cfg.brightness = 0.50f + t * 1.50f;
+        changed = true;
+      } else if (gnEscSliderDrag == 2) {
+        float t = (float)(mx - sX) / (float)sW;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        cfg.contrast = 0.50f + t * 1.00f;
+        changed = true;
+      } else if (gnEscSliderDrag == 6) {
+        float t = (float)(mx - sX) / (float)sW;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        cfg.saturation = 0.50f + t * 1.00f;
+        changed = true;
+      } else if (gnEscSliderDrag == 5) {
+        float t = (float)(mx - sX) / (float)sW;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        cfg.sharpness = t;
+        changed = true;
+      }
+
+      // Scale filter pills
+      if (bClick) {
+        int bx = contentX + 128;
+        int by = winY + 398;
+        for (int i = 0; i < 3; ++i) {
+          if (TC_PtInRect(mx, my, bx, by, 96, 26)) {
+            cfg.scaleMode = i;
+            changed = true;
+          }
+          bx += 104;
+        }
+      }
+    } else if (gnEscTab == 1) {
+      // Sound tab sliders: Master Volume & Music Volume
+      const int masterY = winY + 104;
+      const int musicY = winY + 158;
+      if (bClick) {
+        if (TC_PtInRect(mx, my, sX - 8, masterY - 6, sW + 16, 28)) gnEscSliderDrag = 3;
+        else if (TC_PtInRect(mx, my, sX - 8, musicY - 6, sW + 16, 28)) gnEscSliderDrag = 4;
+      }
+      if (gnEscSliderDrag == 3) {
+        float t = (float)(mx - sX) / (float)sW;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        gnEscMasterVol = (int)(t * 100.0f + 0.5f);
+        gbEscAudioDirty = true;
+      } else if (gnEscSliderDrag == 4) {
+        float t = (float)(mx - sX) / (float)sW;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        gnEscMusicVol = (int)(t * 100.0f + 0.5f);
+        gbEscAudioDirty = true;
+      }
+    }
+
+    if (changed && gnEscSliderDrag == 0) {
+      D2Display::Save("display.ini");
+    }
+}
+
+static void TC_DrawToggleSwitch(Gdiplus::Graphics& g, int x, int y, bool on) {
+    Gdiplus::SolidBrush trackOn(Gdiplus::Color(255, 58, 72, 62));
+    Gdiplus::SolidBrush trackOff(Gdiplus::Color(255, 34, 34, 38));
+    Gdiplus::Pen rim(on ? Gdiplus::Color(255, 132, 168, 128) : Gdiplus::Color(255, 96, 88, 74), 1.5f);
+    g.FillRectangle(on ? &trackOn : &trackOff, x, y + 3, 52, 20);
+    g.DrawRectangle(&rim, x, y + 3, 52, 20);
+    const int knobX = on ? (x + 30) : (x + 4);
+    Gdiplus::SolidBrush knob(on ? Gdiplus::Color(255, 94, 178, 112) : Gdiplus::Color(255, 108, 102, 92));
+    Gdiplus::Pen knobRim(Gdiplus::Color(255, 212, 188, 132), 1.5f);
+    g.FillEllipse(&knob, knobX, y + 4, 18, 18);
+    g.DrawEllipse(&knobRim, knobX, y + 4, 18, 18);
+}
+
+static void TC_DrawSlider(Gdiplus::Graphics& g, Gdiplus::Font& font, const wchar_t* label, int lx, int sx, int sw, int y, float t, const wchar_t* valText) {
+    Gdiplus::SolidBrush white(Gdiplus::Color(255, 236, 232, 224));
+    Gdiplus::SolidBrush goldFill(Gdiplus::Color(255, 204, 180, 116));
+    Gdiplus::SolidBrush trackBg(Gdiplus::Color(255, 28, 28, 32));
+    Gdiplus::SolidBrush badgeBg(Gdiplus::Color(255, 26, 26, 30));
+    Gdiplus::Pen rim(Gdiplus::Color(255, 122, 104, 72), 1.2f);
+    Gdiplus::SolidBrush knobFill(Gdiplus::Color(255, 226, 204, 144));
+
+    g.DrawString(label, -1, &font, Gdiplus::PointF((float)lx, (float)y), &white);
+
+    // Track
+    const int ty = y + 4;
+    g.FillRectangle(&trackBg, sx, ty, sw, 10);
+    int fw = (int)(sw * t + 0.5f);
+    if (fw < 0) fw = 0;
+    if (fw > sw) fw = sw;
+    if (fw > 0) g.FillRectangle(&goldFill, sx, ty, fw, 10);
+    g.DrawRectangle(&rim, sx, ty, sw, 10);
+
+    // Knob
+    g.FillEllipse(&knobFill, sx + fw - 7, ty - 3, 16, 16);
+    g.DrawEllipse(&rim, sx + fw - 7, ty - 3, 16, 16);
+
+    // Value badge
+    const int bx = sx + sw + 14;
+    g.FillRectangle(&badgeBg, bx, y - 2, 50, 22);
+    g.DrawRectangle(&rim, bx, y - 2, 50, 22);
+    g.DrawString(valText, -1, &font, Gdiplus::PointF((float)(bx + 7), (float)(y + 1)), &white);
+}
+
+static void TC_DrawOptionsOverlay() {
+    if (!gbOptionsOpen || !gpbTCBuffer || !TC_EnsureGdiplusStarted()) return;
+    const D2DisplayConfig& cfg = D2Display::Get();
+    int mx = 0, my = 0;
+    TC_GetMenuCursorPos(mx, my);
+
+    Gdiplus::Bitmap surface(gnBufferWidth, gnBufferHeight, gnBufferWidth * 4, PixelFormat32bppARGB, (BYTE*)gpbTCBuffer);
+    Gdiplus::Graphics g(&surface);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
+
+    // Subtle darkened backdrop behind modal
+    Gdiplus::SolidBrush backdrop(Gdiplus::Color(150, 4, 4, 6));
+    g.FillRectangle(&backdrop, 0, 0, gnBufferWidth, gnBufferHeight);
+
+    const int winW = 660;
+    const int winH = 446;
+    const int winX = (gnBufferWidth - winW) / 2;
+    const int winY = (gnBufferHeight - winH) / 2;
+    const int sideW = 148;
+    const int contentX = winX + sideW + 24;
+    const int contentW = winW - sideW - 48;
+
+    // Main dark obsidian card + antique gold bevel
+    Gdiplus::SolidBrush cardBg(Gdiplus::Color(242, 20, 20, 23));
+    Gdiplus::SolidBrush sideBg(Gdiplus::Color(248, 15, 15, 18));
+    Gdiplus::Pen goldOuter(Gdiplus::Color(255, 148, 124, 80), 2.0f);
+    Gdiplus::Pen divider(Gdiplus::Color(200, 68, 60, 48), 1.0f);
+
+    g.FillRectangle(&cardBg, winX, winY, winW, winH);
+    g.FillRectangle(&sideBg, winX, winY + 44, sideW, winH - 44);
+    g.DrawRectangle(&goldOuter, winX, winY, winW, winH);
+    g.DrawLine(&divider, winX, winY + 44, winX + winW, winY + 44);
+    g.DrawLine(&divider, winX + sideW, winY + 44, winX + sideW, winY + winH);
+
+    // Fonts & brushes
+    Gdiplus::Font titleFont(L"Microsoft YaHei UI", 16.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+    Gdiplus::Font navFont(L"Microsoft YaHei UI", 13.5f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    Gdiplus::Font lblFont(L"Microsoft YaHei UI", 13.0f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    Gdiplus::Font subFont(L"Microsoft YaHei UI", 11.0f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+
+    Gdiplus::SolidBrush gold(Gdiplus::Color(255, 224, 198, 134));
+    Gdiplus::SolidBrush white(Gdiplus::Color(255, 238, 234, 226));
+    Gdiplus::SolidBrush dim(Gdiplus::Color(255, 152, 146, 136));
+    Gdiplus::SolidBrush activePill(Gdiplus::Color(255, 58, 42, 46));
+    Gdiplus::SolidBrush pillBg(Gdiplus::Color(255, 28, 28, 32));
+    Gdiplus::SolidBrush pillHover(Gdiplus::Color(255, 42, 40, 44));
+    Gdiplus::Pen pillRim(Gdiplus::Color(255, 108, 94, 68), 1.0f);
+    Gdiplus::Pen pillActiveRim(Gdiplus::Color(255, 206, 178, 118), 1.5f);
+
+    // Header bar
+    g.DrawString(L"游戏菜单", -1, &titleFont, Gdiplus::PointF((float)(winX + 20), (float)(winY + 12)), &gold);
+    wchar_t info[96];
+    if (cfg.targetFPS > 0) swprintf_s(info, L"D3D11  ·  %dx%d→%dx%d  ·  %d FPS", gnBufferWidth, gnBufferHeight, cfg.windowWidth, cfg.windowHeight, cfg.targetFPS);
+    else swprintf_s(info, L"D3D11  ·  %dx%d→%dx%d  ·  不限 FPS", gnBufferWidth, gnBufferHeight, cfg.windowWidth, cfg.windowHeight);
+    g.DrawString(info, -1, &subFont, Gdiplus::PointF((float)(winX + winW - 292), (float)(winY + 16)), &dim);
+
+    // Close 'X' button (top-right)
+    const int cx = winX + winW - 36, cy = winY + 10;
+    const bool hoverX = TC_PtInRect(mx, my, cx, cy, 24, 24);
+    Gdiplus::SolidBrush xBg(hoverX ? Gdiplus::Color(255, 142, 46, 46) : Gdiplus::Color(255, 86, 30, 30));
+    g.FillRectangle(&xBg, cx, cy, 24, 24);
+    g.DrawRectangle(&pillRim, cx, cy, 24, 24);
+    g.DrawString(L"×", -1, &titleFont, Gdiplus::PointF((float)(cx + 5), (float)(cy + 1)), &white);
+
+    // Left Sidebar Navigation (cleanly merged, zero legacy clutter)
+    auto drawNav = [&](int y, const wchar_t* text, bool active) {
+      const bool hover = TC_PtInRect(mx, my, winX + 10, y, sideW - 20, 34);
+      if (active) {
+        Gdiplus::SolidBrush ab(Gdiplus::Color(90, 148, 124, 80));
+        g.FillRectangle(&ab, winX + 6, y, sideW - 12, 34);
+      } else if (hover) {
+        Gdiplus::SolidBrush hb(Gdiplus::Color(60, 120, 110, 96));
+        g.FillRectangle(&hb, winX + 6, y, sideW - 12, 34);
+      }
+      g.DrawString(text, -1, &navFont, Gdiplus::PointF((float)(winX + 24), (float)(y + 8)), active ? &gold : &white);
+    };
+    drawNav(winY + 62,  L"回到游戏 (ESC)", false);
+    drawNav(winY + 106, L"画面设置", gnEscTab == 0);
+    drawNav(winY + 150, L"声音设置", gnEscTab == 1);
+    drawNav(winY + 194, L"按键设置", false);
+    drawNav(winY + winH - 52, L"保存并离开", false);
+
+    // Helper for pill buttons
+    auto drawPill = [&](int x, int y, int w, const wchar_t* text, bool active) {
+      const bool hover = TC_PtInRect(mx, my, x, y, w, 28);
+      g.FillRectangle(active ? &activePill : (hover ? &pillHover : &pillBg), x, y, w, 28);
+      g.DrawRectangle(active ? &pillActiveRim : &pillRim, x, y, w, 28);
+      g.DrawString(text, -1, &subFont, Gdiplus::PointF((float)(x + (active ? 10 : 12)), (float)(y + 7)), active ? &gold : &white);
+      if (active) {
+        Gdiplus::SolidBrush dot(Gdiplus::Color(255, 224, 198, 134));
+        g.FillEllipse(&dot, x + 4, y + 11, 4, 4);
+      }
+    };
+
+    const int sX = contentX + 128;
+    const int sW = contentW - 128 - 64;
+
+    if (gnEscTab == 0) {
+      // Resolution row (pure 4:3 presets up to 2880x2160 — zero black bars in windowed mode)
+      g.DrawString(L"分辨率 (4:3)", -1, &lblFont, Gdiplus::PointF((float)contentX, (float)(winY + 66)), &white);
+      static const int kRes[][2] = { {960, 720}, {1280, 960}, {1440, 1080}, {1920, 1440}, {2880, 2160} };
+      static const wchar_t* kResLbl[] = { L"960×720", L"1280×960", L"1440×1080", L"1920×1440", L"2880×2160" };
+      int bx = contentX;
+      for (int i = 0; i < 5; ++i) {
+        drawPill(bx, winY + 94, 82, kResLbl[i], cfg.windowWidth == kRes[i][0] && cfg.windowHeight == kRes[i][1]);
+        bx += 90;
+      }
+      g.DrawLine(&divider, contentX, winY + 132, contentX + contentW, winY + 132);
+
+      // Borderless row
+      g.DrawString(L"无边框窗口", -1, &lblFont, Gdiplus::PointF((float)contentX, (float)(winY + 147)), &white);
+      TC_DrawToggleSwitch(g, contentX + contentW - 56, winY + 144, cfg.borderless != 0);
+      g.DrawLine(&divider, contentX, winY + 180, contentX + contentW, winY + 180);
+
+      // Refresh rate / FPS row
+      g.DrawString(L"刷新率上限", -1, &lblFont, Gdiplus::PointF((float)contentX, (float)(winY + 190)), &white);
+      static const int kFps[] = { 60, 120, 144, 165, 240, 0 };
+      static const wchar_t* kFpsLbl[] = { L"60", L"120", L"144", L"165", L"240", L"不限" };
+      bx = contentX;
+      for (int i = 0; i < 6; ++i) {
+        drawPill(bx, winY + 216, 66, kFpsLbl[i], cfg.targetFPS == kFps[i]);
+        bx += 74;
+      }
+      g.DrawLine(&divider, contentX, winY + 258, contentX + contentW, winY + 258);
+
+      // Sliders: Brightness, Contrast, Saturation & AMD CAS Sharpness
+      wchar_t pctB[16], pctC[16], pctSa[16], pctS[16];
+      swprintf_s(pctB,  L"%d%%", (int)(cfg.brightness * 100.0f + 0.5f));
+      swprintf_s(pctC,  L"%d%%", (int)(cfg.contrast * 100.0f + 0.5f));
+      swprintf_s(pctSa, L"%d%%", (int)(cfg.saturation * 100.0f + 0.5f));
+      swprintf_s(pctS,  L"%d%%", (int)(cfg.sharpness * 100.0f + 0.5f));
+      TC_DrawSlider(g, lblFont, L"亮度 (Gamma)", contentX, sX, sW, winY + 250, (cfg.brightness - 0.50f) / 1.50f, pctB);
+      TC_DrawSlider(g, lblFont, L"对比度",       contentX, sX, sW, winY + 286, (cfg.contrast - 0.50f) / 1.00f, pctC);
+      TC_DrawSlider(g, lblFont, L"饱和度",       contentX, sX, sW, winY + 322, (cfg.saturation - 0.50f) / 1.00f, pctSa);
+      TC_DrawSlider(g, lblFont, L"锐化 (CAS)",   contentX, sX, sW, winY + 358, cfg.sharpness, pctS);
+
+      // Scale filter pills
+      g.DrawString(L"缩放滤镜", -1, &lblFont, Gdiplus::PointF((float)contentX, (float)(winY + 402)), &white);
+      static const wchar_t* kModeLbl[] = { L"锐利双线性", L"平滑双线性", L"像素点采样" };
+      bx = contentX + 128;
+      for (int i = 0; i < 3; ++i) {
+        drawPill(bx, winY + 398, 96, kModeLbl[i], cfg.scaleMode == i);
+        bx += 104;
+      }
+    } else if (gnEscTab == 1) {
+      g.DrawString(L"声音设置", -1, &lblFont, Gdiplus::PointF((float)contentX, (float)(winY + 66)), &gold);
+      g.DrawLine(&divider, contentX, winY + 90, contentX + contentW, winY + 90);
+      wchar_t pctM[16], pctMu[16];
+      swprintf_s(pctM, L"%d%%", gnEscMasterVol);
+      swprintf_s(pctMu, L"%d%%", gnEscMusicVol);
+      TC_DrawSlider(g, lblFont, L"主音量", contentX, sX, sW, winY + 104, (float)gnEscMasterVol / 100.0f, pctM);
+      TC_DrawSlider(g, lblFont, L"背景音乐", contentX, sX, sW, winY + 158, (float)gnEscMusicVol / 100.0f, pctMu);
+    }
+
+    // Do NOT draw a second fake cursor here: the menu now renders inside DrawEscMenu()
+    // so D2's original gauntlet cursor is drawn naturally right ON TOP of it.
+}
+
+extern "C" void __stdcall D2Gdi_DrawEscMenuNow() {
+    if (!gpbTCBuffer || !gpbTCSnapshot || !gpbOffscreenBuffer) return;
+    if (!gbTCFrameActive) {
+      TC_EnsureStarted();
+    } else {
+      TC_Flush8BitDelta();
+    }
+    TC_DrawOptionsOverlay();
+    // Snapshot 8-bit buffer so D2's gauntlet cursor drawn AFTER this flushes right ON TOP!
+    memcpy(gpbTCSnapshot, gpbOffscreenBuffer, (size_t)gnBufferWidth * (size_t)gnBufferHeight);
+}
+
 BOOL __fastcall EndScene2() {
+    D2Display::Load("display.ini");
+    TC_HandleOptionsInput();
+    TC_ApplyWindowSize(gnGlideWindowHandle);
+
     tagRECT sClientRect;
+    GetClientRect(D2gfx::D2GFX::GetHwnd(), &sClientRect);
+    const int dstW = sClientRect.right - sClientRect.left;
+    const int dstH = sClientRect.bottom - sClientRect.top;
+    const D2DisplayConfig& cfg = D2Display::Get();
+
+    // Bring 32-bit true-color canvas up to date and present via GPU D3D11 + HLSL shaders
+    // (Sharp Bilinear + AMD CAS sharpening + hardware Gamma/Contrast).
+    if (gpbTCBuffer && gpbTCSnapshot && gpbOffscreenBuffer) {
+      if (!gbTCFrameActive) {
+        TC_EnsureStarted();
+      } else {
+        TC_Flush8BitDelta();
+      }
+      if (D2D3D11::GetPresenter().Present(
+              gnGlideWindowHandle,
+              gpbTCBuffer,
+              gnBufferWidth,
+              gnBufferHeight,
+              dstW,
+              dstH,
+              cfg.brightness,
+              cfg.contrast,
+              cfg.saturation,
+              cfg.sharpness,
+              cfg.scaleMode)) {
+        TC_PaceFrameRate();
+        return 1;
+      }
+    }
+
+    // Fallback to GDI StretchBlt (strictly 4:3 with pure black bars) only if D3D11 failed.
+    int vpX = 0, vpY = 0, vpW = dstW, vpH = dstH;
+    D2Display::CalcAspectViewport4x3(dstW, dstH, gnBufferWidth, gnBufferHeight, vpX, vpY, vpW, vpH);
     HDC hdc = GetDC(gnGlideWindowHandle);
+    if (vpX > 0 || vpY > 0) {
+      HBRUSH blackBrush = (HBRUSH)GetStockObject(BLACK_BRUSH);
+      RECT rFill = { 0, 0, dstW, dstH };
+      FillRect(hdc, &rFill, blackBrush);
+    }
     HDC hdc_00 = CreateCompatibleDC(hdc);
-    tagRECT* lpRect = &sClientRect;
-    /* HWND hWnd for GetClientRect */ GetClientRect(D2gfx::D2GFX::GetHwnd(), lpRect);
     if (gbTCFrameActive && RENDERER_WINDOWED_hTCDIBitmap) {
       TC_Flush8BitDelta();
+      TC_ApplyGammaToBuffer();
       SelectObject(hdc_00, RENDERER_WINDOWED_hTCDIBitmap);
       SetStretchBltMode(hdc, HALFTONE);
-      StretchBlt(hdc, 0, 0, sClientRect.right - sClientRect.left, sClientRect.bottom - sClientRect.top, hdc_00, 0, 0, gnBufferWidth, gnBufferHeight, SRCCOPY);
+      StretchBlt(hdc, vpX, vpY, vpW, vpH, hdc_00, 0, 0, gnBufferWidth, gnBufferHeight, SRCCOPY);
     } else {
       SelectObject(hdc_00, RENDERER_WINDOWED_hDIBitmap);
       SetDIBColorTable(hdc_00, 0, 0x100, gaWindowedPalette);
       SelectPalette(hdc, RENDERER_WINDOWED_hPalette, 0);
       RealizePalette(hdc);
-      StretchBlt(hdc, 0, 0, sClientRect.right - sClientRect.left, sClientRect.bottom - sClientRect.top, hdc_00, 0, 0, gnBufferWidth, gnBufferHeight, 0xcc0020);
+      StretchBlt(hdc, vpX, vpY, vpW, vpH, hdc_00, 0, 0, gnBufferWidth, gnBufferHeight, 0xcc0020);
     }
     GdiFlush();
-    /* HDC hdc for DeleteDC */ DeleteDC(hdc_00);
-    /* HDC hDC for ReleaseDC */ /* HWND hWnd for ReleaseDC */ ReleaseDC(gnGlideWindowHandle, hdc);
+    DeleteDC(hdc_00);
+    ReleaseDC(gnGlideWindowHandle, hdc);
+    TC_PaceFrameRate();
     return 1;
 }
 
@@ -685,13 +1480,15 @@ BOOL __fastcall DrawShadowTile(D2TileLibraryEntryStrc * pTile, int32_t nPosX, in
       int nClipLeft = -0x20;
       int nClipRight = gnBufferWidth;
       const int nClipBottom = gnBufferHeight + 0x20;
-      switch (nScreenPanels) {
-        case 1:
-          nClipRight -= gnBufferWidth / 2;
-          break;
-        case 2:
-          nClipLeft = gnBufferWidth / 2 - 0x20;
-          break;
+      if (gnBufferWidth < 1024) {
+        switch (nScreenPanels) {
+          case 1:
+            nClipRight -= gnBufferWidth / 2;
+            break;
+          case 2:
+            nClipLeft = gnBufferWidth / 2 - 0x20;
+            break;
+        }
       }
 
       for (int i = 0; i < pTile->nCompCount; i++) {
@@ -718,13 +1515,15 @@ BOOL __fastcall DrawTransWallTile(D2TileLibraryEntryStrc * pTile, int nPosX, int
       int nClipLeft = -0x20;
       int nClipRight = gnBufferWidth;
       const int nClipBottom = gnBufferHeight + 0x20;
-      switch (nScreenPanels) {
-        case 1:
-          nClipRight -= gnBufferWidth / 2;
-          break;
-        case 2:
-          nClipLeft = gnBufferWidth / 2 - 0x20;
-          break;
+      if (gnBufferWidth < 1024) {
+        switch (nScreenPanels) {
+          case 1:
+            nClipRight -= gnBufferWidth / 2;
+            break;
+          case 2:
+            nClipLeft = gnBufferWidth / 2 - 0x20;
+            break;
+        }
       }
 
       for (int i = 0; i < pTile->nCompCount; i++) {
@@ -753,13 +1552,15 @@ BOOL __fastcall DrawWallTile(D2TileLibraryEntryStrc * pTile, int nPosX, int nPos
       int nClipLeft = -0x20;
       int nClipRight = gnBufferWidth;
       const int nClipBottom = gnBufferHeight + 0x20;
-      switch (nScreenPanels) {
-        case 1:
-          nClipRight -= gnBufferWidth / 2;
-          break;
-        case 2:
-          nClipLeft = gnBufferWidth / 2 - 0x20;
-          break;
+      if (gnBufferWidth < 1024) {
+        switch (nScreenPanels) {
+          case 1:
+            nClipRight -= gnBufferWidth / 2;
+            break;
+          case 2:
+            nClipLeft = gnBufferWidth / 2 - 0x20;
+            break;
+        }
       }
 
       for (int i = 0; i < pTile->nCompCount; i++) {
@@ -787,13 +1588,15 @@ void __fastcall SetDefaultPerspectiveFactor2() {
 void __fastcall DrawGroundTile(D2TileLibraryEntryStrc * pTile, D2GfxLightExStrc * pLight, int nPosX, int nPosY, int nWorldXpos, int nWorldYpos, BYTE nAlpha, int nScreenPanels, void * pTileData) {
     if (D2CMP::SRC::SpriteCache::AllocEntry(pTile, 1, 0)) {
       nPosX -= 0x50;
-      switch (nScreenPanels) {
-        case 1:
-          nPosX -= gnBufferWidth / 4;
-          break;
-        case 2:
-          nPosX += gnBufferWidth / 4;
-          break;
+      if (gnBufferWidth < 1024) {
+        switch (nScreenPanels) {
+          case 1:
+            nPosX -= gnBufferWidth / 4;
+            break;
+          case 2:
+            nPosX += gnBufferWidth / 4;
+            break;
+        }
       }
 
       D2GfxRendereInitFunctionsStrc->nfpDrawGroundTile(pTile, nPosX, nPosY, pLight);

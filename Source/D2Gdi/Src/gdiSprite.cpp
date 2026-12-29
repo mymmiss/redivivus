@@ -13,6 +13,7 @@
 #include "Source/globals/globals.h"
 #include "Source/D2Common/D2Common.h"
 #include "Source/D2Headers/d2_platform.h"
+#include "Source/D2Headers/DisplayConfig.h"
 #include "Source/D2Gdi/Renderer/Windowed.data.h"
 
 #ifndef min
@@ -72,6 +73,14 @@ void __fastcall UpdateScaleFactor2(int nResolutionMode) {
     switch (nResolutionMode) {
       case 0:
         RENDERER_WINDOWED_nScaleWidth = 0x280;
+        RENDERER_WINDOWED_nScaleOffsetY = 0;
+        break;
+      case 1:
+        RENDERER_WINDOWED_nScaleWidth = 800;
+        RENDERER_WINDOWED_nScaleOffsetY = 0;
+        break;
+      case 2:
+        RENDERER_WINDOWED_nScaleWidth = 1024;
         RENDERER_WINDOWED_nScaleOffsetY = 0;
         break;
       case 3:

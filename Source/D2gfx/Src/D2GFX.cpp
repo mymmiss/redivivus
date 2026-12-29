@@ -115,7 +115,7 @@ static int nD2GFX_PerspectiveScaleY = 0; D2_STATIC_GUARD(nD2GFX_PerspectiveScale
 static int32_t nD2GFX_PerspectiveScaleX = 0; D2_STATIC_GUARD(nD2GFX_PerspectiveScaleX, "nD2GFX_PerspectiveScaleX");
 static BYTE * gaPaletteBlendEntries[72] = {}; D2_STATIC_GUARD(gaPaletteBlendEntries, "gaPaletteBlendEntries");
 
-static int32_t gaYBufferRowOffsets[732] = {}; D2_STATIC_GUARD(gaYBufferRowOffsets, "gaYBufferRowOffsets");
+static int32_t gaYBufferRowOffsets[1200] = {}; D2_STATIC_GUARD(gaYBufferRowOffsets, "gaYBufferRowOffsets");
 static uint32_t gbPerspectiveRenderEnabled = 0; D2_STATIC_GUARD(gbPerspectiveRenderEnabled, "gbPerspectiveRenderEnabled");
 namespace D2gfx::D2GFX {
 // also labelled: gPaletteBlendLookupTable
@@ -529,10 +529,12 @@ void __stdcall GetWindowSizeByResolutionMode(int32_t nResolutionMode, int * nWid
       *nHeight = 480;
       return;
       case 1:
-
-      case 2:
         *nWidth = 800;
       *nHeight = 600;
+      return;
+      case 2:
+        *nWidth = 1024;
+      *nHeight = 768;
       return;
       case 3:
         *nWidth = 0x540;
@@ -2055,10 +2057,12 @@ void __fastcall FillYBufferFast(int32_t nScreenWidth, int32_t nScreenHeight) {
     int nLeft = 0;
     int nRight = nScreenWidth;
     const int nBottom = nScreenHeight - 0x2f;
-    if (gnGfxOverlayMode == 1) {
-      nRight -= nScreenWidth / 2;
-    } else if (gnGfxOverlayMode == 2) {
-      nLeft = nScreenWidth / 2;
+    if (nScreenWidth < 1024) {
+      if (gnGfxOverlayMode == 1) {
+        nRight -= nScreenWidth / 2;
+      } else if (gnGfxOverlayMode == 2) {
+        nLeft = nScreenWidth / 2;
+      }
     }
 
     gnTileClipBottom = nBottom;

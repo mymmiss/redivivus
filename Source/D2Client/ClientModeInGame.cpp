@@ -113,8 +113,8 @@ void __fastcall SetScreenResolution(DWORD RequestedScreenModeMaybe) {
         }
       case 2:
         {
-          UI::ui::ScreenSizeX = 800;
-          UI::Inv::ScreenSizeY = 600;
+          UI::ui::ScreenSizeX = 1024;
+          UI::Inv::ScreenSizeY = 768;
           UI::Inv::nScreenMode = 1;
           break;
         }

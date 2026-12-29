@@ -40,6 +40,13 @@ uint32_t __stdcall DrawGetTypeOfBorder() {
 }
 
 void __fastcall TypeOfUiOverlayOverWorld(uint32_t eBorderType) {
+    if (ui::ScreenSizeX >= 1024) {
+      MouseYRelatedB = 0;
+      gnBorderType = eBorderType;
+      D2gfx::D2GFX::SetOverlayMode(0);
+      GAME::View::SetViewRectangleSize(GAME::Game::D2GameView, 0, 0, SpellSel::WindowSizeX, ui::WindowSizeY);
+      return;
+    }
     switch (eBorderType) {
       case 0:
       case 3:

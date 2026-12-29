@@ -1128,7 +1128,7 @@ void __fastcall AddStatCostsToPrices(UNIT * pItem, int * pnSellPrice, int * pnBu
     }
 
     D2ItemStatCostTxt* pStatCostTxt = nullptr;
-    D2StatStrc aStatBuf[511];
+    D2StatStrc aStatBuf[MAX_STATS];
     struct {
       uint32_t nPeriod;
       int nMin;
@@ -1145,7 +1145,7 @@ void __fastcall AddStatCostsToPrices(UNIT * pItem, int * pnSellPrice, int * pnBu
     } tLoop;
     tLoop.nRepairCostSum = 0;
 
-    nStatCount = Stats::StatsEx::CopyStatsToBuffer2(pItem, aStatBuf, 511);
+    nStatCount = Stats::StatsEx::CopyStatsToBuffer2(pItem, aStatBuf, MAX_STATS);
     for (tLoop.nStatIdx = 0; tLoop.nStatIdx < nStatCount; ++tLoop.nStatIdx) {
       eUnitStat = (eD2UnitStat)aStatBuf[tLoop.nStatIdx].uKey.sKey.wStatIndex;
       nStatVal = Stats::StatsEx::GetStatBonusFromLists(pItem, eUnitStat, (uint32_t)(uint16_t)aStatBuf[tLoop.nStatIdx].uKey.sKey.wSubIndex);
@@ -4164,9 +4164,11 @@ static int32_t __stdcall DeserializeFromBitBuffer(UNIT * pUnit, D2BitBufferStrc 
           Stats::StatsEx::SetState(pStatsEx, eState);
         }
 
+        const int nStatIdBits = (nFileVersion >= 0x61) ? 10 : 9;
+        const int nStatEndMarker = (nFileVersion >= 0x61) ? LAST_STAT_MARKER : 0x1ff;
         eD2UnitStat eLastStatId = -1;
-        eStatId = BitManipReadInline(pBitBuffer, 9);
-        if (eStatId != 0x1ff) {
+        eStatId = BitManipReadInline(pBitBuffer, nStatIdBits);
+        if (eStatId != nStatEndMarker) {
           do {
             if (eStatId == STATS_STRENGTH && eLastStatId == STATS_STRENGTH) {
               bError = 1;
@@ -4455,7 +4457,7 @@ static int32_t __stdcall DeserializeFromBitBuffer(UNIT * pUnit, D2BitBufferStrc 
                 sDeserializeSingleStat(pBitBuffer, pStatsEx, pStatCostTxt, eStatId, nFileVersion, nStatIndex);
                 break;
             }
-          } while ((eStatId = BitManipReadInline(pBitBuffer, 9)) != 0x1ff);
+          } while ((eStatId = BitManipReadInline(pBitBuffer, nStatIdBits)) != nStatEndMarker);
         }
 
         if (nFileVersion <= 0x5c) {
@@ -4481,7 +4483,7 @@ static int32_t __stdcall DeserializeFromBitBuffer(UNIT * pUnit, D2BitBufferStrc 
 
 // 1.14d mac: 001760e0
 void __stdcall ExtractItemDetails(uint8_t * pBytesAfterId, size_t size, BOOL isSave, D2UnitDataItemDetailsStrc * itemData) {
-    ITEMSReadInfoFromStreamVersioned(pBytesAfterId, size, isSave, itemData, 0x60);
+    ITEMSReadInfoFromStreamVersioned(pBytesAfterId, size, isSave, itemData, 0x61);
 }
 
 // Deserialises an item unit from a binary save-data bit buffer into pUnit. Validates the 0x4D4A ("JM") magic header when bCheckHeader is set, reads the 32-bit item flags word, strips invalid flags, resets all affix/prefix/suffix fields on the unit to clean state, then delegates to DeserializeFromBitBuffer (full items) or sDeserializeItemHeader (compact items). Returns the number of bits consumed.
@@ -5632,8 +5634,8 @@ static D2_FORCEINLINE uint16_t ITEMS_GetRunewordNameInline(UNIT * pUnit) {
 // codegen-chosen: static, as its only caller is SerializeItemToBitBuffer below; external
 // linkage moves its register allocation.
 static void __stdcall SerializeComplexItem(UNIT * pItemUnit, D2BitBufferStrc * pBitBuffer, D2StatListExStrc * pStatListEx, uint32_t bIncludeNorm) {
-    D2StatStrc aStat[511];
-    int anStatSeenValues[511];
+    D2StatStrc aStat[MAX_STATS];
+    int anStatSeenValues[MAX_STATS];
     BOOL bQualityReset = FALSE;
 
     ITEMS_WriteBitsInline(pBitBuffer, ITEMS_GetItemVersionInline(pItemUnit), 10);
@@ -5920,7 +5922,7 @@ NoRecord:
             continue;
           }
 
-          ITEMS_WriteBitsInline(pBitBuffer, nStatId, 9);
+          ITEMS_WriteBitsInline(pBitBuffer, nStatId, 10);
           if (nStatId <= (int)STATS_FIREMINDAM) {
             if (nStatId != STATS_FIREMINDAM) {
               if (nStatId == STATS_ITEM_MAXDAMAGE_PERCENT) {
@@ -5996,7 +5998,7 @@ NoRecord:
       }
 
       if (nList < 0 || pStatList || bRuneword) {
-        ITEMS_WriteBitsInline(pBitBuffer, 0x1ff, 9);
+        ITEMS_WriteBitsInline(pBitBuffer, LAST_STAT_MARKER, 10);
       }
     }
 }

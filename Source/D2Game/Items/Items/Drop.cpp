@@ -2870,7 +2870,7 @@ using ::D2Common::Units::GetGUIDInline;
     ROOM* pRoom = D2Common::Units::UnitGetRoom(pUnit);
     size_t nSerializedSize = D2Common::ITEMS::Items::SerializeItem(pUnit, aSerializedItemData, 0x400, (D2StatListExStrc*)0x1, 1, 0);
     D2Common::ITEMS::Items::ExtractItemDetails(aSerializedItemData, nSerializedSize, 1, &stItemDetails);
-    ::UNIT* pClonedItem = ITEMSCreateEx(pGame, pRoom, aSerializedItemData, nSerializedSize, 1, &stItemDetails, &nBytesConsumed, 0x60);
+    ::UNIT* pClonedItem = ITEMSCreateEx(pGame, pRoom, aSerializedItemData, nSerializedSize, 1, &stItemDetails, &nBytesConsumed, 0x61);
     if (!pClonedItem) {
       return nullptr;
     }
@@ -2883,7 +2883,7 @@ using ::D2Common::Units::GetGUIDInline;
       int nUsedSocketCount = stItemDetails.usedSockets;
       for (int nSocket = 0; nSocket < nUsedSocketCount; ++nSocket) {
         D2Common::ITEMS::Items::ExtractItemDetails(pSocketDataCursor, nSerializedSize, 1, &stItemDetails);
-        ::UNIT* pSocketedGem = ITEMSCreateEx(pGame, nullptr, pSocketDataCursor, nSerializedSize, 1, &stItemDetails, &nBytesConsumed, 0x60);
+        ::UNIT* pSocketedGem = ITEMSCreateEx(pGame, nullptr, pSocketDataCursor, nSerializedSize, 1, &stItemDetails, &nBytesConsumed, 0x61);
         if (!pSocketedGem) {
           return nullptr;
         }

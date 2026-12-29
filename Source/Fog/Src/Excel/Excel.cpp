@@ -496,15 +496,18 @@ D2BinFieldExcelStrc * __stdcall CreateBinFieldExcelAndFillData(char * pD2Archive
       if (cChar == '\t') {
         pCur[-1] = '\0';
         pBinFieldExcel->nColumnCount++;
-      } else if (cChar == '\r') {
+      } else if (cChar == '\r' || cChar == '\n') {
         pCur[-1] = '\0';
-        if (*pCur != '\n') {
-          ErrorManager::UnrecoverableInternalErrorHalt("", ErrorManager::GetInstructionPointer(), 0x5c);
-          exit(-1);
+        if (cChar == '\r') {
+          if (pCur < pEnd && *pCur == '\n') {
+            pCur++;
+          } else {
+            ErrorManager::UnrecoverableInternalErrorHalt("", ErrorManager::GetInstructionPointer(), 0x5c);
+            exit(-1);
+          }
         }
 
         pBinFieldExcel->nColumnCount++;
-        pCur++;
         break;
       }
     }
@@ -526,14 +529,17 @@ D2BinFieldExcelStrc * __stdcall CreateBinFieldExcelAndFillData(char * pD2Archive
         char cChar = *pCur++;
         if (cChar == '\t') {
           pCur[-1] = '\0';
-        } else if (cChar == '\r') {
+        } else if (cChar == '\r' || cChar == '\n') {
           pCur[-1] = '\0';
-          if (*pCur != '\n') {
-            ErrorManager::UnrecoverableInternalErrorHalt("", ErrorManager::GetInstructionPointer(), 0x75);
-            exit(-1);
+          if (cChar == '\r') {
+            if (pCur < pEnd && *pCur == '\n') {
+              pCur++;
+            } else {
+              ErrorManager::UnrecoverableInternalErrorHalt("", ErrorManager::GetInstructionPointer(), 0x75);
+              exit(-1);
+            }
           }
 
-          pCur++;
           pBinFieldExcel->nLinesCount++;
           break;
         }

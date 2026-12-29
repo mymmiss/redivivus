@@ -299,7 +299,7 @@ static ::UNIT * __stdcall sCreateItemFromGroundPacket(uint16_t nItemX, uint16_t 
     }
 
     ::UNIT* pUnit = CUnit::CreateWarp(*(int32_t*)(pPacketData + 4), pUnitDataItemDetails->classId, (uint32_t)nItemX, (uint32_t)nItemY, UNIT_ITEM, (uint32_t)pUnitDataItemDetails->bMode);
-    D2Common::ITEMS::Items::LoadFromSaveData(pUnit, pPacketData + 8, nDataSize, 0, nullptr, 0x60, &bLoadFailed);
+    D2Common::ITEMS::Items::LoadFromSaveData(pUnit, pPacketData + 8, nDataSize, 0, nullptr, 0x61, &bLoadFailed);
     if (bLoadFailed) {
       CUnit::RemoveObjectFromServerObjectTable(*(uint32_t*)(pPacketData + 4), UNIT_ITEM);
       return nullptr;
@@ -332,7 +332,7 @@ static ::UNIT * __stdcall sCreateItemFromBodyPacket(uint16_t nItemX, uint16_t nI
     }
 
     ::UNIT* pUnit = CUnit::CreateWarp(*(int32_t*)(pPacketData + 4), pUnitDataItemDetails->classId, (uint32_t)nItemX, (uint32_t)nItemY, UNIT_ITEM, (uint32_t)pUnitDataItemDetails->bMode);
-    D2Common::ITEMS::Items::LoadFromSaveData(pUnit, pPacketData + 0xd, nDataSize, 0, nullptr, 0x60, &bLoadFailed);
+    D2Common::ITEMS::Items::LoadFromSaveData(pUnit, pPacketData + 0xd, nDataSize, 0, nullptr, 0x61, &bLoadFailed);
     if (bLoadFailed) {
       CUnit::RemoveObjectFromServerObjectTable(*(uint32_t*)(pPacketData + 4), UNIT_ITEM);
       return nullptr;
@@ -2255,7 +2255,7 @@ void __fastcall D2GSHandleItemAddQuantity(uint8_t * pPacket) {
     int nItemDataSize = pPacket[2] - 8;
     ::UNIT* pItem = CUnit::UnitGetFromId(*(int32_t*)(pPacket + 4), UNIT_ITEM);
     int nLoadResult;
-    D2Common::ITEMS::Items::LoadFromSaveData(pItem, pPacket + 8, nItemDataSize, 0, nullptr, 0x60, &nLoadResult);
+    D2Common::ITEMS::Items::LoadFromSaveData(pItem, pPacket + 8, nItemDataSize, 0, nullptr, 0x61, &nLoadResult);
     if (nLoadResult) {
       CUnit::RemoveObjectFromServerObjectTable(*(uint32_t*)(pPacket + 4), UNIT_ITEM);
       return;

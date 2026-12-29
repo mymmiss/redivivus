@@ -229,6 +229,7 @@
 #include "Source/Storm/Storm.globals.h"
 #include "Source/Storm/StormRoot.h"
 #include "Source/D2Headers/d2_platform.h"
+#include "Source/D2Headers/DisplayConfig.h"
 #include "Source/D2Client/UI/UIWidgetClasses.h"
 #include "Source/D2Client/Engine.data.h"
 #include "Source/D2Client/Game/Game.data.h"
@@ -6184,10 +6185,16 @@ void __fastcall DrawUI(TVIEWDATA * pGameView) {
 
     DWORD dwResolutionMode;
     dwResolutionMode = D2gfx::D2GFX::GetResolutionMode();
+    if (dwResolutionMode != 2) {
+      ClientModeInGame::SetScreenResolution(2);
+      dwResolutionMode = D2gfx::D2GFX::GetResolutionMode();
+    }
     if (dwResolutionMode == 2) {
-      Inv::gnPanelOffsetX = 80;
-      Inv::gnPanelOffsetY = -60;
+      Inv::nScreenMode = 1;
+      Inv::gnPanelOffsetX = (ui::ScreenSizeX - 640) / 2;
+      Inv::gnPanelOffsetY = (480 - Inv::ScreenSizeY) / 2;
     } else {
+      Inv::nScreenMode = 0;
       Inv::gnPanelOffsetX = 0;
       Inv::gnPanelOffsetY = 0;
     }

@@ -630,18 +630,18 @@ void __fastcall SendMapReveal(SCLIENT * pClient, int nAreaId, uint16_t nTileX, u
     aPacket.nTileX = nTileX;
     aPacket.nPacketId = '\a';
     aPacket.nTileY = nTileY;
-    aPacket.nLevelId = (uint8_t)nAreaId;
-    sQueuePacketForClient(pClient, &aPacket.nPacketId, 6);
+    aPacket.nLevelId = (uint16_t)nAreaId;
+    sQueuePacketForClient(pClient, &aPacket.nPacketId, sizeof(aPacket));
 }
 
-// Server-to-client map hide. Opcode 0x08, 6 bytes.
+// Server-to-client map hide. Opcode 0x08, 7 bytes.
 void __fastcall SendRemoveRoom(SCLIENT * pClient, int nLevelId, uint16_t nTileX, uint16_t nTileY) {
     D2SCmdRemoveRoomStrc aPacket;
     aPacket.nTileX = nTileX;
     aPacket.nPacketId = '\b';
     aPacket.nTileY = nTileY;
-    aPacket.nLevelId = (uint8_t)nLevelId;
-    sQueuePacketForClient(pClient, &aPacket.nPacketId, 6);
+    aPacket.nLevelId = (uint16_t)nLevelId;
+    sQueuePacketForClient(pClient, &aPacket.nPacketId, sizeof(aPacket));
 }
 
 // Server-to-client level warp assignment. Opcode 0x09.
@@ -1487,7 +1487,7 @@ void __fastcall SendUpdateItemStats(SCLIENT * pClient, ::UNIT * pUnit, char bIsE
 
     Server::ServerCmd::WriteValueBySize(&bitBuf, dwUnitGUID);
     Fog::BitBuffer::WriteValueToBitBuffer(&bitBuf, (uint32_t)(bIsEquipped != '\0'), 1);
-    Fog::BitBuffer::WriteValueToBitBuffer(&bitBuf, nStatId, 9);
+    Fog::BitBuffer::WriteValueToBitBuffer(&bitBuf, nStatId, 10);
     Server::ServerCmd::WriteValueBySize(&bitBuf, nStatValue);
     if (nStatLayerOrCount < 0x100) {
       Fog::BitBuffer::WriteValueToBitBuffer(&bitBuf, 0, 1);
@@ -2221,8 +2221,8 @@ void __fastcall SendUnitStateOnEx(SCLIENT * pClient, uint8_t byUnitType, uint32_
     aPacket.dwUnitGUID = nUnitGUID;
     aPacket.nUnitType = byUnitType;
     aPacket.nPacketId = 0xa7;
-    aPacket.nStateId = (uint8_t)dwStateId;
-    sQueuePacketForClient(pClient, &aPacket.nPacketId, 7);
+    aPacket.nStateId = (uint16_t)dwStateId;
+    sQueuePacketForClient(pClient, &aPacket.nPacketId, sizeof(aPacket));
 }
 
 void __fastcall SendUnitStateOffEx(SCLIENT * pClient, uint8_t byUnitType, uint32_t nUnitGUID, uint32_t dwStateId) {
@@ -2230,8 +2230,8 @@ void __fastcall SendUnitStateOffEx(SCLIENT * pClient, uint8_t byUnitType, uint32
     aPacket.dwUnitGUID = nUnitGUID;
     aPacket.nUnitType = byUnitType;
     aPacket.nPacketId = 0xa9;
-    aPacket.nStateId = (uint8_t)dwStateId;
-    sQueuePacketForClient(pClient, &aPacket.nPacketId, 7);
+    aPacket.nStateId = (uint16_t)dwStateId;
+    sQueuePacketForClient(pClient, &aPacket.nPacketId, sizeof(aPacket));
 }
 
 void __thiscall WriteBooleanToBitBuffer(void * pThis, int32_t nBoolValue) {
@@ -2418,7 +2418,7 @@ void __fastcall SendAddMonster(SCLIENT * pClient, ::UNIT * pUnit) {
               Fog::BitBuffer::WriteValueToBitBuffer(&bitBuffer, 1, 1);
             }
 
-            Fog::BitBuffer::WriteValueToBitBuffer(&bitBuffer, nStat, 9);
+            Fog::BitBuffer::WriteValueToBitBuffer(&bitBuffer, nStat, 10);
             if (pItemStatCostTxt->bSendParamBits) {
               Fog::BitBuffer::WriteValueToBitBuffer(&bitBuffer, nLayer, pItemStatCostTxt->bSendParamBits);
             }
@@ -2428,7 +2428,7 @@ void __fastcall SendAddMonster(SCLIENT * pClient, ::UNIT * pUnit) {
         }
 
         if (bStatsSent) {
-          Fog::BitBuffer::WriteValueToBitBuffer(&bitBuffer, 0x1ff, 9);
+          Fog::BitBuffer::WriteValueToBitBuffer(&bitBuffer, LAST_STAT_MARKER, 10);
           goto send_packet;
         }
 

@@ -88,7 +88,7 @@ static void sCalcLineSpacingForLanguage(int32_t nFontIndex) {
         gnTextBoxLineSpacing = (int)nLangCode > 7 ? 7 : 6;
       }
       if (gbCompactLineSpacingMode) {
-        gnTextBoxLineSpacing = 3;
+        gnTextBoxLineSpacing = 6;
       }
 
       D2WinFont::SetAndReturnLastFont(nPrevFont);
@@ -103,7 +103,7 @@ static void sCalcLineSpacingForLanguage(int32_t nFontIndex) {
 
     nLangCode = D2Lang::StrTable::strtable::GetLanguageCode();
     if (nLangCode == 10) {
-      gnTextBoxLineSpacing = gbCompactLineSpacingMode ? 0 : 4;
+      gnTextBoxLineSpacing = gbCompactLineSpacingMode ? 6 : 6;
       return;
     }
 

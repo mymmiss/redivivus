@@ -104,7 +104,7 @@ void __fastcall AllocTxtLevels(D2PoolManagerStrc * pMemory) {
     int iLevelIdx;
     size_t nWideCharBufLen;
     D2BinFieldInputStrc levels[142] = {
-      {"Id", FIELDTYPE_CHAR, 0, 0, 0},
+      {"Id", FIELDTYPE_SHORT, 0, 0, 0},
       {"Pal", FIELDTYPE_CHAR, 0, 2, 0},
       {"Act", FIELDTYPE_CHAR, 0, 3, 0},
       {"Teleport", FIELDTYPE_CHAR, 0, 4, 0},

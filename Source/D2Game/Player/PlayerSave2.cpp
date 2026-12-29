@@ -161,7 +161,7 @@ int32_t __fastcall SaveHeader(::SGAMEDATA * pGame, ::UNIT * pUnit, uint8_t * * p
     D2SaveFileHeaderStrc sSaveHeader;
     memset(&sSaveHeader, 0, sizeof(sSaveHeader));
     sSaveHeader.dwHeader = 0xaa55aa55;
-    sSaveHeader.dwFileVersion = 0x60;
+    sSaveHeader.dwFileVersion = 0x61;
     Storm::Source::SSTR::SStrCopy(sSaveHeader.szCharacterName, szCharName, 0x7fffffff);
     sSaveHeader.dwCharacterStatus = GAME::Clients::GetCharacterStatus(pClient);
     if (pGame->fExpansion) {
@@ -337,7 +337,7 @@ int32_t __fastcall SaveNPC(::SGAMEDATA * pGame, ::UNIT * pUnit, uint8_t * * pSta
 // Serialises a player's stat list into the save-file bit-stream. Writes the 0x6667 stat-section header, then iterates CopyStatsToBuffer output: for each stat with a non-zero csvbits entry in ItemStatCost.txt, clamps the value to the csvbits width (signed or unsigned per ITEMSTATCOSTFLAG_CSVSIGNED), writes the 9-bit stat ID, optional csvparam-width sub-index, and csvbits-width value via Fog::BitBuffer. Terminates the stream with the 0x1FF sentinel. Updates *pStartAddress to the byte after the last written bit. Returns 0 on success, 1 if the buffer is already full.
 // 1.14d mac: 0020b4ed
 BOOL __fastcall SaveStats(::SGAMEDATA * pGame, ::UNIT * pUnit, uint8_t * * pStartAddress, uint8_t * pEndAddress) {
-    D2StatStrc aStats[512];
+    D2StatStrc aStats[1024];
     D2BitBufferStrc bitBuf;
     uint8_t* pSection = *pStartAddress;
     uint8_t* pData = pSection + 2;
@@ -365,7 +365,7 @@ BOOL __fastcall SaveStats(::SGAMEDATA * pGame, ::UNIT * pUnit, uint8_t * * pStar
               }
             }
 
-            Fog::BitBuffer::WriteValueToBitBuffer(&bitBuf, nStatId, 9);
+            Fog::BitBuffer::WriteValueToBitBuffer(&bitBuf, nStatId, 10);
             if (pStatCostTxt->bCSaveParamBits) {
               Fog::BitBuffer::WriteValueToBitBuffer(&bitBuf, nLayer, (uint8_t)pStatCostTxt->bCSaveParamBits);
             }
@@ -376,7 +376,7 @@ BOOL __fastcall SaveStats(::SGAMEDATA * pGame, ::UNIT * pUnit, uint8_t * * pStar
       }
     }
 
-    Fog::BitBuffer::WriteValueToBitBuffer(&bitBuf, 0x1ff, 9);
+    Fog::BitBuffer::WriteValueToBitBuffer(&bitBuf, LAST_STAT_MARKER, 10);
     *pStartAddress = pData + Fog::BitBuffer::GetNextPositon(&bitBuf);
     return 0;
 }
@@ -739,7 +739,7 @@ int32_t __fastcall ParseHeaderAndCreateUnit(::SGAMEDATA * pGame, SCLIENT * pClie
       return 5;
     }
 
-    if (pSaveFile->dwFileVersion <= 0x5b || pSaveFile->dwFileVersion > 0x60) {
+    if (pSaveFile->dwFileVersion <= 0x5b || pSaveFile->dwFileVersion > 0x61) {
       return 7;
     }
 
@@ -909,7 +909,9 @@ int __fastcall ReadStatsLong(::SGAMEDATA * pGame, ::UNIT * pUnit, short * * ppRe
 
     D2BitBufferStrc bitBuf;
     Fog::BitBuffer::InitBitBuffer(&bitBuf, pData, (uint32_t)((uint8_t*)pEndBuf - pData));
-    for (eD2UnitStat eUnitStat = (eD2UnitStat)Fog::BitBuffer::ReadUnsigned(&bitBuf, 9); (int)eUnitStat < 0x1ff; eUnitStat = (eD2UnitStat)Fog::BitBuffer::ReadUnsigned(&bitBuf, 9)) {
+    const int nStatIdBits = (nFileVersion >= 0x61) ? 10 : 9;
+    const int nStatEndMarker = (nFileVersion >= 0x61) ? LAST_STAT_MARKER : 0x1ff;
+    for (eD2UnitStat eUnitStat = (eD2UnitStat)Fog::BitBuffer::ReadUnsigned(&bitBuf, nStatIdBits); (int)eUnitStat < nStatEndMarker; eUnitStat = (eD2UnitStat)Fog::BitBuffer::ReadUnsigned(&bitBuf, nStatIdBits)) {
       D2ItemStatCostTxt* pStatCostTxt = D2Common::ITEMS::Items::TXT_ItemStatCost_GetLineInline(eUnitStat);
       if (!pStatCostTxt || (uint8_t)pStatCostTxt->bCSaveBits <= 0) {
         return 0x12;
@@ -920,11 +922,17 @@ int __fastcall ReadStatsLong(::SGAMEDATA * pGame, ::UNIT * pUnit, short * * ppRe
         nLayer = (uint16_t)Fog::BitBuffer::ReadSigned(&bitBuf, (uint8_t)pStatCostTxt->bCSaveParamBits);
       }
 
+      uint8_t bCSaveBits = (uint8_t)pStatCostTxt->bCSaveBits;
+      // Legacy 1.14d saves (<= 0x60) encoded STATS_LEVEL in 7 bits (max 127).
+      if (nFileVersion <= 0x60 && eUnitStat == STATS_LEVEL && bCSaveBits == 8) {
+        bCSaveBits = 7;
+      }
+
       uint32_t nValue;
-      if ((uint8_t)pStatCostTxt->bCSaveBits < 32 && pStatCostTxt->aItemStatFlags[1] & Fog::BitBuffer::gdwBitMasks[5]) {
-        nValue = Fog::BitBuffer::ReadSigned(&bitBuf, (uint8_t)pStatCostTxt->bCSaveBits);
+      if (bCSaveBits < 32 && pStatCostTxt->aItemStatFlags[1] & Fog::BitBuffer::gdwBitMasks[5]) {
+        nValue = Fog::BitBuffer::ReadSigned(&bitBuf, bCSaveBits);
       } else {
-        nValue = Fog::BitBuffer::ReadUnsigned(&bitBuf, (uint8_t)pStatCostTxt->bCSaveBits);
+        nValue = Fog::BitBuffer::ReadUnsigned(&bitBuf, bCSaveBits);
       }
 
       D2Common::Stats::StatsEx::SetUnitStat(pUnit, eUnitStat, nValue, nLayer);

@@ -40,7 +40,7 @@ D2_PACKED_BEGIN struct __attribute__((packed)) D2SCmdNewRoomStrc {
     /* 0x00 */ uint8_t nPacketId;
     /* 0x01 */ uint16_t nTileX;
     /* 0x03 */ uint16_t nTileY;
-    /* 0x05 */ uint8_t nLevelId;
+    /* 0x05 */ uint16_t nLevelId;
 }; D2_PACKED_END
 
 #endif // D2_MODULE_D2Game
@@ -49,7 +49,7 @@ D2_PACKED_BEGIN struct __attribute__((packed)) D2SCmdRemoveRoomStrc {
     /* 0x00 */ uint8_t nPacketId;
     /* 0x01 */ uint16_t nTileX;
     /* 0x03 */ uint16_t nTileY;
-    /* 0x05 */ uint8_t nLevelId;
+    /* 0x05 */ uint16_t nLevelId;
 }; D2_PACKED_END
 
 #endif // D2_MODULE_D2Game

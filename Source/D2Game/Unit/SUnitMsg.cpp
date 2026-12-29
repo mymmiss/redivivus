@@ -436,7 +436,7 @@ void __fastcall PlayerSendStateListToClient(::UNIT * pUnit, SCLIENT * pClient) {
         if (Fog::BitBuffer::GetNextPositon(&sBitBuffer) + 7 >= 219) {
           break;
         }
-        Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, eState, 8);
+        Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, eState, 10);
         D2StatListExStrc* pStatList = D2Common::Stats::StatsEx::GetStatsByState(pUnit, eState);
         if (pStatList) {
           const int nStatCount = D2Common::Stats::StatsEx::CopyStatsToBuffer(pStatList, aStats, 16);
@@ -456,14 +456,14 @@ void __fastcall PlayerSendStateListToClient(::UNIT * pUnit, SCLIENT * pClient) {
                     nValue = D2_MIN(D2_MAX(nValue, 0), (1 << pItemStatCost->bSendBits) - 1);
                   }
                 }
-                Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, nStatId, 9);
+                Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, nStatId, 10);
                 if (pItemStatCost->bSendParamBits) {
                   Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, nLayer, pItemStatCost->bSendParamBits);
                 }
                 Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, nValue, pItemStatCost->bSendBits);
               }
             }
-            Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, LAST_STAT_MARKER, 9);
+            Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, LAST_STAT_MARKER, 10);
           } else {
             Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, 0, 1);
           }
@@ -473,7 +473,7 @@ void __fastcall PlayerSendStateListToClient(::UNIT * pUnit, SCLIENT * pClient) {
         nBit = Fog::SMem::GetLowestSetBitIndex(aStateFlags[i]);
       }
     }
-    Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, LAST_STATE_MARKER, 8);
+    Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, LAST_STATE_MARKER, 10);
     const int nSize = Fog::BitBuffer::GetNextPositon(&sBitBuffer) + 7;
     sPacket.nPacketSize = nSize;
     GAME::SCmd::SendAddUnit0xA8SetState(pClient, &sPacket.nPacketId, nSize);
@@ -513,7 +513,7 @@ void __fastcall PlayerSendStateDeltaToClient(::UNIT * pUnit, SCLIENT * pClient) 
                 sPacket.nPacketId = 0xa8;
                 sPacket.nUnitType = (uint8_t)eUnitType;
                 sPacket.nUnitGUID = nUnitGUID;
-                sPacket.nStateId = (uint8_t)eState;
+                sPacket.nStateId = (uint16_t)eState;
                 Fog::BitBuffer::InitBitBuffer(&sBitBuffer, sPacket.aBitStream, sizeof(sPacket.aBitStream));
                 for (int j = 0; j < nStatCount; j++) {
                   const int nStatId = (uint32_t)aStats[j].uKey.sKey >> 16;
@@ -529,15 +529,15 @@ void __fastcall PlayerSendStateDeltaToClient(::UNIT * pUnit, SCLIENT * pClient) 
                         nValue = D2_MIN(D2_MAX(nValue, 0), (1 << pItemStatCost->bSendBits) - 1);
                       }
                     }
-                    Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, nStatId, 9);
+                    Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, nStatId, 10);
                     if (pItemStatCost->bSendParamBits) {
                       Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, nLayer, pItemStatCost->bSendParamBits);
                     }
                     Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, nValue, pItemStatCost->bSendBits);
                   }
                 }
-                Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, LAST_STAT_MARKER, 9);
-                const int nPacketSize = Fog::BitBuffer::GetNextPositon(&sBitBuffer) + 8;
+                Fog::BitBuffer::WriteValueToBitBuffer(&sBitBuffer, LAST_STAT_MARKER, 10);
+                const int nPacketSize = Fog::BitBuffer::GetNextPositon(&sBitBuffer) + 9;
                 sPacket.nPacketSize = (uint8_t)nPacketSize;
                 GAME::SCmd::SendAddUnit0xA8SetState(pClient, &sPacket.nPacketId, nPacketSize);
               } else {

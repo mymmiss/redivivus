@@ -1133,7 +1133,7 @@ int __fastcall OldSaveGameLoadingPart(::SGAMEDATA * pGame, SCLIENT * pClient, in
 
     uint32_t dwVersion = sOldSaveHeader.dwVersion;
     *pnSaveVersion = dwVersion;
-    if (dwVersion >= 0x47 && dwVersion <= 0x60) {
+    if (dwVersion >= 0x47 && dwVersion <= 0x61) {
       sOldSaveHeader.szCharName[15] = '\0';
       char* szCharName = GAME::Clients::GetCharName(pClient);
       szCharName[15] = '\0';
@@ -1791,7 +1791,7 @@ int __fastcall PlrSaveDispatchItemLoadByFormat(::SGAMEDATA * pGame, ::UNIT * pUn
     if (eFormat == 0x47) {
       nResult = PlrSaveRestoreItemsFromStream(pGame, pUnit, (short int*)pItemData, 0x47, nStreamEnd, bUsePageHandler, (int*)ppnShort);
     } else {
-      if (!(eFormat >= 0x48 && eFormat <= 0x60)) {
+      if (!(eFormat >= 0x48 && eFormat <= 0x61)) {
         return 1;
       }
       nResult = PlrSaveLoadItemListFromStream(pGame, pUnit, (uint8_t*)pItemData, eFormat, nStreamEnd, bUsePageHandler, ppnShort);
@@ -1834,7 +1834,7 @@ static int32_t __stdcall sOldSaveGameLoadingPart7Part1(uint8_t * pCorpseData, ui
 
 int32_t __fastcall OldSaveGameLoadingPart7(::SGAMEDATA * pGame, ::UNIT * pUnit, uint8_t * pSection, uint32_t nFormat, int32_t nRemainingSize, uint32_t * pnBytesConsumed) {
     *pnBytesConsumed = 0;
-    if (nFormat < 0x47 || nFormat > 0x60) {
+    if (nFormat < 0x47 || nFormat > 0x61) {
       return 1;
     }
     if (*(uint16_t*)pSection != 0x4d4a) {
@@ -1953,7 +1953,8 @@ int32_t __fastcall OldSaveGameLoadingPart8Part1Part1(uint16_t wHirelingId, int32
 uint32_t __fastcall OldSaveGameLoadingPart8Part1(::SGAMEDATA * pGame, uint16_t wHirelingId, uint32_t dwExperience) {
     int nMercLevel = 1;
     uint32_t nExpThreshold = OldSaveGameLoadingPart8Part1Part1(wHirelingId, nMercLevel + 1) * (nMercLevel + 2) * (nMercLevel + 1) * 3;
-    while (nExpThreshold <= dwExperience && nMercLevel + 1 < 99) {
+    const int nMaxMercLvl = D2Common::DATATBLS::DataTbls::ExperienceGetMaxLevel(0);
+    while (nExpThreshold <= dwExperience && nMercLevel + 1 < nMaxMercLvl) {
       nMercLevel++;
       nExpThreshold = OldSaveGameLoadingPart8Part1Part1(wHirelingId, nMercLevel + 1) * (nMercLevel + 2) * (nMercLevel + 1) * 3;
     }

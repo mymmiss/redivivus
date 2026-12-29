@@ -1729,7 +1729,7 @@ void __fastcall AuraEnchanted(::UNIT * pUnit, int32_t nIndex, BOOL bUnknown) {
     }
 
     int32_t nSkillLevel = (gaAuraEnchantedTable[nAuraRoll].nSkillLevelBase + bUnknown) * gaAuraEnchantedTable[nAuraRoll].nSkillLevelMul / gaAuraEnchantedTable[nAuraRoll].nSkillLevelDiv;
-    nSkillLevel = min(max(nSkillLevel, 1), 0x63); // steer-ok: windef.h min/max macros
+    nSkillLevel = min(max(nSkillLevel, 1), 0xff); // steer-ok: windef.h min/max macros
 
     SKILLS::SkillsServer::SetSkill(pUnit, gaAuraEnchantedTable[nAuraRoll].eSkill, nSkillLevel, 1);
     SKILLS::SkillsServer::SelectSkill(pUnit, 0, gaAuraEnchantedTable[nAuraRoll].eSkill, -1);

@@ -823,7 +823,7 @@ uint32_t __fastcall LoadCharacterAppearanceFromD2s(char * szCharacterName, uint8
         nLevel = pOldHeader->nCharacterLevel;
         nStatus = pOldHeader->wCharacterStatus;
       } else {
-        if (nBytesRead < sizeof(sSaveFile.sHeader) || nVersion > 0x60) {
+        if (nBytesRead < sizeof(sSaveFile.sHeader) || nVersion > 0x61) {
           goto close_file;
         }
         pEquipment = (uint8_t*)sSaveFile.sHeader.pAppearance1;

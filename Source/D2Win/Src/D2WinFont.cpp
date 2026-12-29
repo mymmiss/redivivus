@@ -13,6 +13,7 @@
 #include "Source/Fog/Fog.h"
 #include "Source/globals/globals.h"
 #include "Source/D2Headers/d2_platform.h"
+#include "Source/D2Headers/DisplayConfig.h"
 #include "Source/D2Client/UI/Help.data.h"
 #include "Source/D2Win/Src/D2WinFont.data.h"
 #include "Source/D2Headers/D2MinMax.h"
@@ -236,6 +237,12 @@ int32_t __fastcall GetStringPixelWidth(uint16_t * pwszString, int32_t nSize) {
 
 // 1.14d mac: 00047910
 int32_t __fastcall DrawText0(uint16_t * wszText) {
+#if D2_TARGET_CLIENT
+    D2Display::Load("display.ini");
+    if (D2Display::Get().modernFont) {
+      return D2Gdi_MeasureModernText(wszText, gnLastUsedFontId);
+    }
+#endif
     int32_t nResult = D2Lang::Unicode::UNISYS::strlen(wszText);
     nResult = GetStringPixelWidth(wszText, nResult);
     return nResult;
@@ -681,6 +688,13 @@ void __fastcall SetTooltipAttributesWithCustomField(uint16_t * wszText, int32_t 
 
 // 1.14d mac: 00048438
 void __fastcall D2WinFontDrawText(uint16_t * wMessage, int32_t nX, int32_t nY, int32_t dwColor, BOOL bMultiLineCenter) {
+#if D2_TARGET_CLIENT
+    D2Display::Load("display.ini");
+    if (D2Display::Get().modernFont) {
+      D2Gdi_DrawModernText(wMessage, nX, nY, gnLastUsedFontId, dwColor, bMultiLineCenter);
+      return;
+    }
+#endif
     int32_t nTextWidth = 0;
     if (bMultiLineCenter) {
       nTextWidth = sTextCalcTextWidth(wMessage);

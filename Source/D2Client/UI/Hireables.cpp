@@ -404,7 +404,17 @@ int32_t __stdcall CheckItemCanEquipToHireling(int32_t bPlaySound) {
       return 1;
     }
 
-    if (D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Armor) || D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Helm)) {
+    if (D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Armor)
+      || D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Helm)
+      || D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_PrimalHelm)
+      || D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Pelt)
+      || D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Circlet)
+      || D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Amulet)
+      || D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Ring)
+      || D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Belt)
+      || D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Boots)
+      || D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_Gloves)
+      || D2Common::ITEMS::Items::ITEMSIsA(pItem, ITEMTYPE_AnyShield)) {
       bCanEquip = 1;
     }
 

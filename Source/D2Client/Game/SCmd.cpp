@@ -304,12 +304,12 @@ static D2NET_CLIENT_D2GS_ServerToClient NET_D2GS_CLIENT_INCOMING[] = {
     },
     /* [0x07] SCMD_NEWROOM */ {
         /* .fpIncomingHandler = */ &D2Client::GAME::SCmd::SCmdNewRoom,
-        /* .nExpectedSize = */ 0x6,
+        /* .nExpectedSize = */ 0x7,
         /* .fpIncomingHandlerUnit = */ nullptr
     },
     /* [0x08] SCMD_REMOVEROOM */ {
         /* .fpIncomingHandler = */ &D2Client::GAME::SCmd::SCmdRemoveRoom,
-        /* .nExpectedSize = */ 0x6,
+        /* .nExpectedSize = */ 0x7,
         /* .fpIncomingHandlerUnit = */ nullptr
     },
     /* [0x09] SCMD_NEWUNIT */ {
@@ -1104,7 +1104,7 @@ static D2NET_CLIENT_D2GS_ServerToClient NET_D2GS_CLIENT_INCOMING[] = {
     },
     /* [0xA7] SCMD_UNITSTATE_ON_EX */ {
         /* .fpIncomingHandler = */ (D2NET_CLIENT_D2GStoCLT)&D2Client::GAME::SCmd::SCmdSetUnitState,
-        /* .nExpectedSize = */ 0x7,
+        /* .nExpectedSize = */ 0x8,
         /* .fpIncomingHandlerUnit = */ nullptr
     },
     /* [0xA8] SCMD_UNITSTATE_ONVAL_EX */ {
@@ -1114,7 +1114,7 @@ static D2NET_CLIENT_D2GS_ServerToClient NET_D2GS_CLIENT_INCOMING[] = {
     },
     /* [0xA9] SCMD_UNITSTATE_OFF_EX */ {
         /* .fpIncomingHandler = */ (D2NET_CLIENT_D2GStoCLT)&D2Client::GAME::SCmd::SCmdUnitStateOffEx,
-        /* .nExpectedSize = */ 0x7,
+        /* .nExpectedSize = */ 0x8,
         /* .fpIncomingHandlerUnit = */ nullptr
     },
     /* [0xAA] SCMD_UNITSTATE_ALL_EX */ {
@@ -1521,7 +1521,7 @@ void __fastcall SCmdNewRoom(char * pBytes) {
       pRoomCache = 0;
     }
 
-    D2Common::DUNGEON::Dungeon::AddRoomData(Game::ghAct, (eD2LevelId)(uint8_t)pBytes[5], (uint32_t)nX, (uint32_t)nY, pRoomCache);
+    D2Common::DUNGEON::Dungeon::AddRoomData(Game::ghAct, (eD2LevelId)(*(uint16_t*)(pBytes + 5)), (uint32_t)nX, (uint32_t)nY, pRoomCache);
 }
 
 // 1.14d mac: 000779a8
@@ -1541,7 +1541,7 @@ void __fastcall SCmdRemoveRoom(char * pBytes) {
       pRoom = 0;
     }
 
-    D2Common::DUNGEON::Dungeon::RemoveRoomData(Game::ghAct, (eD2LevelId)(uint8_t)pBytes[5], (uint32_t)nX, (uint32_t)nY, pRoom);
+    D2Common::DUNGEON::Dungeon::RemoveRoomData(Game::ghAct, (eD2LevelId)(*(uint16_t*)(pBytes + 5)), (uint32_t)nX, (uint32_t)nY, pRoom);
 }
 
 // 1.14d mac: 00077a33
@@ -2591,7 +2591,7 @@ void __fastcall SCmdItemUpdateStat(char * pBytes) {
     }
 
     const uint8_t bSigned = Fog::BitBuffer::ReadUnsigned(&bitBuf, 1);
-    const eD2UnitStat eStatId = Fog::BitBuffer::ReadUnsigned(&bitBuf, 9);
+    const eD2UnitStat eStatId = Fog::BitBuffer::ReadUnsigned(&bitBuf, 10);
     uint32_t nStatValue;
     if (!Fog::BitBuffer::ReadUnsigned(&bitBuf, 1)) {
       nStatValue = Fog::BitBuffer::ReadUnsigned(&bitBuf, 8);
@@ -3261,10 +3261,10 @@ void __fastcall SCmdUnitStateOnValEx(D2SCmdUnitStateOnValExStrc * pBytes) {
 
     eD2States eState = (eD2States)pBytes->nStateId;
     UNIT::PlrSkills::StatesSetStateOnUnit(pFoundUnit, eState);
-    Fog::BitBuffer::InitBitBuffer(&bitBuffer, pBytes->aBitStream, pBytes->nPacketSize - 8);
+    Fog::BitBuffer::InitBitBuffer(&bitBuffer, pBytes->aBitStream, pBytes->nPacketSize - 9);
     D2StatListExStrc* pStatList = 0;
-    int32_t eUnitStat = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 9);
-    /* Parse Content */ while (eUnitStat < 0x1ff) {
+    int32_t eUnitStat = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 10);
+    /* Parse Content */ while (eUnitStat < LAST_STAT_MARKER) {
       eD2Skills eSkill;
       if (eUnitStat < 0) {
         return;
@@ -3295,7 +3295,7 @@ void __fastcall SCmdUnitStateOnValEx(D2SCmdUnitStateOnValExStrc * pBytes) {
       }
 
       pStatList = UNIT::PlrSkills::D2GSHandleAddSTatUnit(pFoundUnit, pStatList, eState, eUnitStat, eSkill, nStatParam);
-      eUnitStat = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 9);
+      eUnitStat = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 10);
     }
 
     UNIT::PlrSkills::StatesDispatchSetFunc(pFoundUnit, eState);
@@ -3329,15 +3329,15 @@ void __fastcall SCmdUnitStateAllEx(D2SCmdUnitStateAllExStrc * pBytes) {
     }
 
     Fog::BitBuffer::InitBitBuffer(&bitBuffer, pBytes->aBitStream, pBytes->nPacketSize - 7);
-    int32_t eState = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 8);
-    while (eState < 0xff) {
+    int32_t eState = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 10);
+    while (eState < LAST_STATE_MARKER) {
       uint32_t nStatParam;
       UNIT::PlrSkills::StatesSetStateOnUnit(pUnit, eState);
       nStatParam = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 1);
       if (nStatParam) {
         pStatList = 0;
-        eUnitStat = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 9);
-        while (eUnitStat < 0x1ff) {
+        eUnitStat = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 10);
+        while (eUnitStat < LAST_STAT_MARKER) {
           if (eUnitStat < 0) {
             return;
           }
@@ -3367,12 +3367,12 @@ void __fastcall SCmdUnitStateAllEx(D2SCmdUnitStateAllExStrc * pBytes) {
           }
 
           pStatList = UNIT::PlrSkills::D2GSHandleAddSTatUnit(pUnit, pStatList, eState, eUnitStat, eSkill, nStatParam);
-          eUnitStat = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 9);
+          eUnitStat = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 10);
         }
       }
 
       UNIT::PlrSkills::StatesDispatchSetFunc(pUnit, eState);
-      eState = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 8);
+      eState = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 10);
     }
 }
 
@@ -3507,7 +3507,7 @@ void __fastcall sSCmd_NewMonsterEx(char * pPacketData) {
     }
 
     D2StatListExStrc* pStatList = nullptr;
-    for (int nStat = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 9); nStat < 0x1ff; nStat = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 9)) {
+    for (int nStat = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 10); nStat < LAST_STAT_MARKER; nStat = Fog::BitBuffer::ReadUnsigned(&bitBuffer, 10)) {
       if (nStat < 0 || nStat >= D2Common::ITEMS::Items::sgptDataTable->nNumStats) {
         return;
       }

@@ -209,7 +209,7 @@ static ::UNIT * __stdcall sRestoreInactiveItem(::SGAMEDATA * pGame, ROOM * pRoom
     D2UnitDataItemDetailsStrc sItemDetails;
     D2Common::ITEMS::Items::ExtractItemDetails(pbSerializedData, nBytesRemaining, 1, &sItemDetails);
     int32_t nItemDataSize;
-    ::UNIT* pUnit = ITEMS::Items::Drop::ITEMSCreateEx(pGame, pRoom, pbSerializedData, nBytesRemaining, 1, &sItemDetails, &nItemDataSize, 0x60);
+    ::UNIT* pUnit = ITEMS::Items::Drop::ITEMSCreateEx(pGame, pRoom, pbSerializedData, nBytesRemaining, 1, &sItemDetails, &nItemDataSize, 0x61);
     if (!pUnit) {
       return pUnit;
     }
@@ -234,7 +234,7 @@ static ::UNIT * __stdcall sRestoreInactiveItem(::SGAMEDATA * pGame, ROOM * pRoom
     int nSocketCount = sItemDetails.usedSockets;
     for (int i = 0; i < nSocketCount; i++) {
       D2Common::ITEMS::Items::ExtractItemDetails(pbSerializedData, nBytesRemaining, 1, &sItemDetails);
-      ::UNIT* pSocketedItem = ITEMS::Items::Drop::ITEMSCreateEx(pGame, nullptr, pbSerializedData, nBytesRemaining, 1, &sItemDetails, &nItemDataSize, 0x60);
+      ::UNIT* pSocketedItem = ITEMS::Items::Drop::ITEMSCreateEx(pGame, nullptr, pbSerializedData, nBytesRemaining, 1, &sItemDetails, &nItemDataSize, 0x61);
       if (!pSocketedItem) {
         Fog::Src::ErrorManager::UnrecoverableInternalErrorHalt("", (void*)Fog::Src::ErrorManager::GetInstructionPointer(), 0x10c);
         exit(-1);

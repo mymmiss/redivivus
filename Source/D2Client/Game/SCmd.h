@@ -489,7 +489,7 @@ D2_PACKED_BEGIN struct __attribute__((packed)) D2SCmdUnitStateOnExStrc {
     /* 0x00 */ uint8_t nPacketId;
     /* 0x01 */ uint8_t nUnitType;
     /* 0x02 */ uint32_t dwUnitGUID;
-    /* 0x06 */ uint8_t nStateId;
+    /* 0x06 */ uint16_t nStateId;
 }; D2_PACKED_END
 
 #endif // D2_DEFINED_D2SCmdUnitStateOnExStrc
@@ -500,8 +500,8 @@ D2_PACKED_BEGIN struct __attribute__((packed)) D2SCmdUnitStateOnValExStrc {
     /* 0x01 */ uint8_t nUnitType;
     /* 0x02 */ int32_t nUnitGUID;
     /* 0x06 */ uint8_t nPacketSize;
-    /* 0x07 */ uint8_t nStateId;
-    /* 0x08 */ uint8_t aBitStream[244];
+    /* 0x07 */ uint16_t nStateId;
+    /* 0x09 */ uint8_t aBitStream[243];
 }; D2_PACKED_END
 
 #endif // D2_DEFINED_D2SCmdUnitStateOnValExStrc
@@ -511,7 +511,7 @@ D2_PACKED_BEGIN struct __attribute__((packed)) D2SCmdUnitStateOffExStrc {
     /* 0x00 */ uint8_t nPacketId;
     /* 0x01 */ uint8_t nUnitType;
     /* 0x02 */ uint32_t dwUnitGUID;
-    /* 0x06 */ uint8_t nStateId;
+    /* 0x06 */ uint16_t nStateId;
 }; D2_PACKED_END
 
 #endif // D2_DEFINED_D2SCmdUnitStateOffExStrc

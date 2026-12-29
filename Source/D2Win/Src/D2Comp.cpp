@@ -3993,9 +3993,9 @@ BOOL __fastcall DrawOOGChannelPlayers(D2CharSelCompStrc * pCompositeUnit) {
     if (nLeft < 0) {
       nShift = -nLeft;
       nLeft = 0;
-    } else if (nLeft + nMaxLineWidth > 800) {
-      nShift = 800 - nLeft - nMaxLineWidth;
-      nLeft = 800 - nMaxLineWidth;
+    } else if (nLeft + nMaxLineWidth > 1024) {
+      nShift = 1024 - nLeft - nMaxLineWidth;
+      nLeft = 1024 - nMaxLineWidth;
     }
 
     const int nTop = nYBottom - nBoxHeight;

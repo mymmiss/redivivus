@@ -925,7 +925,7 @@ void __fastcall InGameDraw(int32_t bSkipCursor) {
     D2Win::Src::D2WinPalette::DrawSetOrReloadPalleteMain();
     UI::Path::DrawUpdateMouseWorldOffsets();
     uint32_t eBorderType = UI::Path::DrawGetTypeOfBorder();
-    if (eBorderType != 3) {
+    if (eBorderType != 3 || UI::ui::ScreenSizeX >= 1024) {
       View::ViewDraw2(D2GameView);
     }
 

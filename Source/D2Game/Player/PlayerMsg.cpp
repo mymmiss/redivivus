@@ -4498,7 +4498,7 @@ eD2ServerIncomingStatus __fastcall ReceiveWeaponSwap(::SGAMEDATA * pGame, ::UNIT
 }
 
 // Server-side: equips an item onto a hireling/mercenary, swapping out whatever it currently has in the matching body location(s). Expansion-only (returns 3 in classic). pUnit=owning player, pUnit1=item to equip, pUnit2=merc, pGame=game. Resolves the item's BodyLoc1/BodyLoc2; for Iron Wolf mercs (classId 0x167) a shield routes to the secondary slot. If a slot is occupied, validates the new item's equip requirements (CheckEquipRequirements): on success it removes the old item to the player's cursor and unequips it; on failure it returns the old item to the merc's inventory and aborts. Then clones the new item onto the merc, equips it via EquipItemToBodyLoc, refreshes stats, fires PERIODICSTATS/STATREGEN timer triggers, and schedules a follow-up event. Returns 1 on a completed swap, 0 on no-op/abort, 3 in classic. Side effects: item clone/free, inventory mutation, stat recalc, event scheduling.
-static BOOL __stdcall sMercSwapEquippedItem(::UNIT * pUnit, ::UNIT * pUnit1, ::SGAMEDATA * pGame, ::UNIT * pUnit2) {
+static BOOL __stdcall sMercSwapEquippedItem(::UNIT * pUnit, ::UNIT * pUnit1, ::SGAMEDATA * pGame, ::UNIT * pUnit2, uint16_t nTargetBodyLoc = 0) {
     if (!pGame->fExpansion) {
       return 3;
     }
@@ -4523,14 +4523,53 @@ static BOOL __stdcall sMercSwapEquippedItem(::UNIT * pUnit, ::UNIT * pUnit1, ::S
     ::UNIT* pItem1 = D2Common::INVENTORY::Inventory::INVENTORYGetBodyItemByLocation(pMercInventory, eBodyLoc1);
     ::UNIT* pItem2 = D2Common::INVENTORY::Inventory::INVENTORYGetBodyItemByLocation(pMercInventory, eBodyLoc2);
 
-    ::UNIT* pOldItem;
-    int nBodyLoc;
-    /* Iron wolf, merc */ if (UnitGetClass(pUnit2) == 0x167 && D2Common::ITEMS::Items::ITEMSIsA(pUnit1, ITEMTYPE_Shield)) {
-      pOldItem = pItem2;
+    ::UNIT* pOldItem = nullptr;
+    int nBodyLoc = eBodyLoc1;
+    int nOldBodyLoc = eBodyLoc1;
+
+    const BOOL bIsShield = D2Common::ITEMS::Items::ITEMSIsA(pUnit1, ITEMTYPE_AnyShield);
+    const BOOL bNewTwoHanded = D2Common::ITEMS::Items::IsTwoHanded(pUnit1);
+
+    if (bIsShield) {
+      // Shields always equip to off-hand (eBodyLoc2 = lArm = 5).
       nBodyLoc = eBodyLoc2;
+      if (pItem1 && D2Common::ITEMS::Items::IsTwoHanded(pItem1)) {
+        if (pItem2) {
+          return 0;
+        }
+        pOldItem = pItem1;
+        nOldBodyLoc = eBodyLoc1;
+      } else {
+        pOldItem = pItem2;
+        nOldBodyLoc = eBodyLoc2;
+      }
+    } else if (bNewTwoHanded && (eBodyLoc1 == 4 || eBodyLoc2 == 5)) {
+      // Two-handed weapons occupy primary weapon slot (4) and cannot coexist with an off-hand item (5).
+      if (pItem1 && pItem2) {
+        return 0;
+      }
+      nBodyLoc = eBodyLoc1;
+      if (pItem1) {
+        pOldItem = pItem1;
+        nOldBodyLoc = eBodyLoc1;
+      } else if (pItem2) {
+        pOldItem = pItem2;
+        nOldBodyLoc = eBodyLoc2;
+      }
+    } else if (nTargetBodyLoc > 0 && (nTargetBodyLoc == (uint16_t)eBodyLoc1 || nTargetBodyLoc == (uint16_t)eBodyLoc2)) {
+      // Honor explicit clicked body slot (e.g. Ring 1 vs Ring 2).
+      nBodyLoc = nTargetBodyLoc;
+      nOldBodyLoc = nTargetBodyLoc;
+      pOldItem = (nTargetBodyLoc == (uint16_t)eBodyLoc2) ? pItem2 : pItem1;
+    } else if (pItem1 && !pItem2 && eBodyLoc2 != eBodyLoc1 && eBodyLoc2 > 0) {
+      // Auto-pick empty secondary slot (e.g. dropping 2nd ring onto merc portrait).
+      nBodyLoc = eBodyLoc2;
+      nOldBodyLoc = eBodyLoc2;
+      pOldItem = nullptr;
     } else {
       pOldItem = pItem1;
       nBodyLoc = eBodyLoc1;
+      nOldBodyLoc = eBodyLoc1;
     }
 
     if (pOldItem) {
@@ -4538,13 +4577,13 @@ static BOOL __stdcall sMercSwapEquippedItem(::UNIT * pUnit, ::UNIT * pUnit1, ::S
         return 0;
       }
 
-      D2Common::INVENTORY::Inventory::Unknown5(pMercInventory, nBodyLoc);
+      D2Common::INVENTORY::Inventory::Unknown5(pMercInventory, nOldBodyLoc);
       ITEMS::ItemMode::UnequipItemStats(pGame, pOldItem, pUnit2, 0, 0);
       ITEMS::ItemMode::RecalcAndRefreshInventory(pGame, pUnit2, 0, 0);
       if (!D2Common::ITEMS::Items::CheckEquipRequirements(pUnit1, pUnit2, 0, nullptr, nullptr, nullptr)) {
-        D2Common::INVENTORY::Inventory::GetItemAtBodyLoc(pMercInventory, pOldItem, nBodyLoc);
+        D2Common::INVENTORY::Inventory::GetItemAtBodyLoc(pMercInventory, pOldItem, nOldBodyLoc);
         D2Common::INVENTORY::Inventory::INVENTORYAddItem(pMercInventory, pOldItem, 3);
-        D2Common::ITEMS::Items::SetBodyLoc(pOldItem, (EINVBODYLOC)nBodyLoc);
+        D2Common::ITEMS::Items::SetBodyLoc(pOldItem, (EINVBODYLOC)nOldBodyLoc);
         D2Common::Units::ChangeAnimMode(pOldItem, ITEM_MODE_INVBODY);
         D2Common::ITEMS::Items::SetItemDataPage(pOldItem, INV_NO_PAGE);
         ITEMS::ItemMode::AddStatsListForMercSwap(pGame, pOldItem, pUnit2, 0);
@@ -4619,7 +4658,7 @@ static eD2ServerIncomingStatus __stdcall sEquipOrUnequipMercItem(::UNIT * pUnit,
 
 // Server check (PlrMsg) for whether a mercenary can take/use the item the player is offering, and performs the resulting action. Expansion-only (returns 3 in classic). Rejects unidentified or broken items. Potions (healing/thawing/antidote) are cast on the merc via DispatchItemSpell then moved to cursor (return 1). Otherwise checks the item type against the merc's class id: armor/helm allowed for all; Rogue(0x167) sword(1H)/shield; Desert(0x152) spear/polearm; Iron Wolf(0x10f) bow; Barbarian(0x230) 1H axe/helm; (0x231) 1H sword. If type allowed and CheckEquipRequirements passes, swaps it onto the merc (sMercSwapEquippedItem) firing sound event 0x57 (return 1) or 0x56 on swap failure (return 0); disallowed type fires sound 0x55 (return 0).
 // @sourcefile .\PLAYER\PlrMsg.cpp
-static int32_t __stdcall sMercCanEquipItem(::UNIT * pUnit, ::SGAMEDATA * pGame, ::UNIT * pUnit1, ::UNIT * pUnit2) {
+static int32_t __stdcall sMercCanEquipItem(::UNIT * pUnit, ::SGAMEDATA * pGame, ::UNIT * pUnit1, ::UNIT * pUnit2, uint16_t nTargetBodyLoc = 0) {
     D2InventoryStrc* pPlayerInv = pUnit1->pInventory;
     if (!pGame->fExpansion) {
       return 3;
@@ -4637,7 +4676,18 @@ static int32_t __stdcall sMercCanEquipItem(::UNIT * pUnit, ::SGAMEDATA * pGame, 
     }
 
     BOOL bCanEquip = FALSE;
-    if (D2Common::ITEMS::Items::ITEMSIsA(pUnit2, ITEMTYPE_Armor) || D2Common::ITEMS::Items::ITEMSIsA(pUnit2, ITEMTYPE_Helm)) {
+    // Full 10-slot equipment: all mercenaries can equip all armor, helms, shields, jewelry, belts, boots, and gloves.
+    if (D2Common::ITEMS::Items::ITEMSIsA(pUnit2, ITEMTYPE_Armor)
+      || D2Common::ITEMS::Items::ITEMSIsA(pUnit2, ITEMTYPE_Helm)
+      || D2Common::ITEMS::Items::ITEMSIsA(pUnit2, ITEMTYPE_PrimalHelm)
+      || D2Common::ITEMS::Items::ITEMSIsA(pUnit2, ITEMTYPE_Pelt)
+      || D2Common::ITEMS::Items::ITEMSIsA(pUnit2, ITEMTYPE_Circlet)
+      || D2Common::ITEMS::Items::ITEMSIsA(pUnit2, ITEMTYPE_Amulet)
+      || D2Common::ITEMS::Items::ITEMSIsA(pUnit2, ITEMTYPE_Ring)
+      || D2Common::ITEMS::Items::ITEMSIsA(pUnit2, ITEMTYPE_Belt)
+      || D2Common::ITEMS::Items::ITEMSIsA(pUnit2, ITEMTYPE_Boots)
+      || D2Common::ITEMS::Items::ITEMSIsA(pUnit2, ITEMTYPE_Gloves)
+      || D2Common::ITEMS::Items::ITEMSIsA(pUnit2, ITEMTYPE_AnyShield)) {
       bCanEquip = TRUE;
     }
 
@@ -4687,7 +4737,7 @@ static int32_t __stdcall sMercCanEquipItem(::UNIT * pUnit, ::SGAMEDATA * pGame, 
       return 0;
     }
 
-    if (sMercSwapEquippedItem(pUnit1, pUnit2, pGame, pUnit)) {
+    if (sMercSwapEquippedItem(pUnit1, pUnit2, pGame, pUnit, nTargetBodyLoc)) {
       UNIT::SUnit::InitUpdateEventAttachEventSound(pUnit, 0x57, pUnit1);
       return 1;
     }
@@ -4758,7 +4808,7 @@ eD2ServerIncomingStatus __fastcall ReceiveMercEquipItem(::SGAMEDATA * pGame, ::U
     } else {
       nTradeTick = D2Common::ITEMS::Items::IsQuestItem(pCursorItem_lcl);
       if (!nTradeTick) {
-        sMercCanEquipItem(pMerc, pGame, pUnit, pCursorItem_lcl);
+        sMercCanEquipItem(pMerc, pGame, pUnit, pCursorItem_lcl, nBodyLoc);
       }
     }
 
